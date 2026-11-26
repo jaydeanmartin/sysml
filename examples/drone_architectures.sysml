@@ -87,7 +87,7 @@ package DroneArchitectures {
     // specification of instances they are checked with.
 
     // ---------------------------------------------------------- system instances
-    // Created and edited from the Configurator tab.
+    // Created and edited from the Systems tab.
     package Configurations {
         part courier : Quadcopter {
             doc /* Small parcels over short hops: marginal thrust, and too little battery for 15 min */

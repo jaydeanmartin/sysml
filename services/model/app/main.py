@@ -57,7 +57,7 @@ LIBRARY_TEMPLATE = """package {name} {{
     private import ScalarValues::*;
     private import ISQ::*;
 
-    // The Library and Configurator tabs look for these two metadata tags.
+    // The Library and Systems tabs look for these two metadata tags.
     metadata def Component {{
         doc /* A reusable component type. Its instances form the component catalog. */
     }}
@@ -83,7 +83,7 @@ ARCHITECTURE_TEMPLATE = """package {name} {{
         doc /* One part usage per slot, typed by a component. */
     }}
 
-    // System instances (created from the Configurator tab)
+    // System instances (created from the Systems tab)
     package Configurations {{
     }}
 }}
@@ -664,7 +664,7 @@ def get_run(run_id: uuid.UUID) -> dict[str, Any]:
     return out
 
 
-# ------------------------------------------------------------------ component library & configurator
+# ------------------------------------------------------------------ component library & systems
 class FeatureIn(BaseModel):
     name: str
     type: str = ""

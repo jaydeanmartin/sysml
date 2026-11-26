@@ -47,7 +47,7 @@ Nothing here is stored outside the models. The conventions are plain SysML v2:
   flown by that system as arguments;
 * a simulation tagged ``#SystemSimulation`` is of a **system instance on its
   own**, not of a mission: the performed behaviors' parameters are sent instead
-  of flown steps (Configurator). A requirement def with ``in`` parameters that
+  of flown steps (Systems tab). A requirement def with ``in`` parameters that
   a system simulation verifies is a *system requirement*, the others mission
   requirements;
 * a requirement def tagged ``#ControlTest`` is a **control test** type: the

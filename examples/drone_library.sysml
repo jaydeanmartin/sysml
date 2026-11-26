@@ -4,7 +4,7 @@ package DroneLibrary {
     private import AnalysisTooling::*;
 
     // ---------------------------------------------------------- markers
-    // The Library and Configurator tabs look for these metadata tags.
+    // The Library and Systems tabs look for these metadata tags.
     metadata def Component {
         doc /* A reusable component type. Its instances form the component catalog. */
     }
@@ -12,7 +12,7 @@ package DroneLibrary {
         doc /* A system-level part def. Its part usages are slots that component instances fill, its performed actions behavior slots that behavior instances fill. */
     }
     metadata def SystemSimulation {
-        doc /* A simulation of a system instance on its own (not of a mission), run from the Configurator. */
+        doc /* A simulation of a system instance on its own (not of a mission), run from the Systems tab. */
     }
     metadata def Behavior {
         doc /* An abstract behavior: its in parameters are set by the system that performs it, its quantities by each mission step. */

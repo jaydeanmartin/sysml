@@ -11,7 +11,7 @@ package DroneControl {
     // limits each system must meet, in the specification (SYS-4). The
     // ControlSimulation below verifies the types: for a system instance it flies
     // every control test instance that applies to the system and checks every
-    // instance with its results (Configurator tab, Controllability).
+    // instance with its results (Systems tab, Controllability).
 
     // ---------------------------------------------------------- control simulations
     // External analysis controlSimulator (mission simulator service): a 6-DOF

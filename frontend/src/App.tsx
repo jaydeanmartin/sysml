@@ -12,7 +12,7 @@ import {
   type ViewKind,
 } from "./diagram/model";
 import { AnalysesPanel } from "./panels/AnalysesPanel";
-import { ConfiguratorPanel } from "./panels/ConfiguratorPanel";
+import { SystemsPanel } from "./panels/SystemsPanel";
 import { ExecutePanel } from "./panels/ExecutePanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { LibraryPanel } from "./panels/LibraryPanel";
@@ -24,13 +24,13 @@ import { SNIPPETS } from "./snippets";
 import { useTheme, type ThemePref } from "./theme";
 import type { Catalog, CatalogChange, Diagnostic, GNode, Graph, Loc, Located, Model, ModelSummary, ModelTemplate, Project, Run, RunRequest } from "./types";
 
-type Tab = "diagram" | "library" | "configurator" | "missions" | "geometry" | "specification" | "requirements" | "execute" | "analyses" | "history";
-const CATALOG_TABS: Tab[] = ["library", "configurator", "missions", "geometry", "specification"];
+type Tab = "diagram" | "library" | "systems" | "missions" | "geometry" | "specification" | "requirements" | "execute" | "analyses" | "history";
+const CATALOG_TABS: Tab[] = ["library", "systems", "missions", "geometry", "specification"];
 // [panel, label, icon, tooltip] in sidebar order
 const PANELS: [Tab, string, string, string][] = [
   ["diagram", "Diagram", "◫", "Structure, interconnection, requirement and behavior diagrams"],
   ["library", "Library", "▤", "Component and behavior types and their catalog instances"],
-  ["configurator", "Configurator", "⚙", "Configure system instances from catalog components"],
+  ["systems", "Systems", "⚙", "System instances: configure them from catalog components and behaviors, evaluate them and check their controllability"],
   ["missions", "Missions", "⚑", "Plan missions as ordered behaviors and check them against system instances"],
   ["geometry", "3-D", "◈", "3-D geometry of system instances, generated from their components"],
   ["specification", "Specification", "☰", "Requirement hierarchy: statements and instances of requirement types, checked for every system and component"],
@@ -213,7 +213,7 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [source, modelId, saved]);
 
-  // ---------------------------------------------------------- component library / configurator
+  // ---------------------------------------------------------- component library / systems
   const catalogTab = CATALOG_TABS.includes(tab);
   useEffect(() => {
     setCatalog(null);
@@ -632,7 +632,7 @@ export default function App() {
                 ) : tab === "missions" ? (
                   <MissionsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
                 ) : (
-                  <ConfiguratorPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  <SystemsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
                 )}
               </>
             )}

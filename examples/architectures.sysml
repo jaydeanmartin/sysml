@@ -22,7 +22,7 @@ package Architectures {
 
     // ---------------------------------------------------------- system architectures
     // Each part usage typed by a component is a slot. A system instance fills
-    // every slot with a catalog instance (Configurator tab).
+    // every slot with a catalog instance (Systems tab).
     #SystemArchitecture part def CombustionVehicle :> Vehicle {
         doc /* Front-engine car with a fuel tank and a transmission. */
         part engine : Engine;
@@ -46,7 +46,7 @@ package Architectures {
     }
 
     // ---------------------------------------------------------- system instances
-    // Created and edited from the Configurator tab.
+    // Created and edited from the Systems tab.
     package Configurations {
         part economy : CombustionVehicle {
             doc /* Entry trim */

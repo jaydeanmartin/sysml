@@ -2,7 +2,7 @@ import type { Catalog, CatalogChange, Located } from "../types";
 
 export const NAME_RE = /^[A-Za-z_]\w*$/;
 
-/** Shared by the Library and Configurator tabs. */
+/** Shared by the Library and Systems tabs. */
 export interface CatalogPanelProps {
   projectId: string;
   catalog: Catalog | null;

@@ -18,7 +18,7 @@ interface Props {
   projectId: string;
   catalog: Catalog;
   arch: Architecture;
-  /** the system instance selected in the Configurator */
+  /** the system instance selected in the Systems tab */
   selected: string | null;
   onSelect(qn: string): void;
   ensureSaved(): Promise<boolean>;

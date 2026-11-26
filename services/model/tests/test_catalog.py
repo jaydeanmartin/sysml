@@ -1,4 +1,4 @@
-"""Component library / configurator logic (no database or interpreter needed)."""
+"""Component library and systems logic (no database or interpreter needed)."""
 
 import pytest
 

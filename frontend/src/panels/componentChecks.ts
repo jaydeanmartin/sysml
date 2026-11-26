@@ -10,7 +10,7 @@ export interface ComponentCheck {
 /** The component requirements of the specification (instances whose subject is a
  *  component type) for each catalog instance they apply to, with verdicts from a
  *  static requirements check (evaluation only, no simulations), re-run whenever
- *  the catalog changes. Shared by the Library and the Configurator. */
+ *  the catalog changes. Shared by the Library and Systems tabs. */
 export function useComponentChecks(projectId: string, catalog: Catalog | null) {
   const [verdicts, setVerdicts] = useState<Record<string, Record<string, SpecVerdict>> | null>(null);
   const [error, setError] = useState<string | null>(null);

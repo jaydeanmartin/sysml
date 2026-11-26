@@ -27,9 +27,9 @@ interface Evaluation {
 
 const lowerFirst = (s: string) => s[0].toLowerCase() + s.slice(1);
 
-/** System configurator: pick a #SystemArchitecture, fill its slots with catalog
+/** Systems: pick a #SystemArchitecture, fill its slots with catalog
  *  instances, and save the result as a system instance (a part usage). */
-export function ConfiguratorPanel({ projectId, catalog, loading, error, dirty, ensureSaved, onChange, onOpen }: CatalogPanelProps) {
+export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensureSaved, onChange, onOpen }: CatalogPanelProps) {
   const [archQn, setArchQn] = useState<string | null>(null);
   const [selQn, setSelQn] = useState<string | null>(null); // system instance shown in the form
   const [draft, setDraft] = useState<Draft | null>(null);

@@ -3,7 +3,7 @@ package ComponentLibrary {
     private import ISQ::*;
 
     // ---------------------------------------------------------- markers
-    // The Library and Configurator tabs look for these two metadata tags.
+    // The Library and Systems tabs look for these two metadata tags.
     metadata def Component {
         doc /* A reusable component type. Its instances form the component catalog. */
     }

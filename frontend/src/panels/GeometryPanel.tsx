@@ -230,7 +230,7 @@ export function GeometryPanel({ projectId, catalog, loading, error, onOpen }: Ca
         {(busy || loading) && <span className="hint">Generating geometry…</span>}
       </div>
       {error && <div className="error-box">{error}</div>}
-      {!configs.length && <div className="empty-card">No system instances in this project yet: configure one in the Configurator tab, then view it here.</div>}
+      {!configs.length && <div className="empty-card">No system instances in this project yet: configure one in the Systems tab, then view it here.</div>}
       <div className="lib-split" style={{ display: configs.length ? undefined : "none" }}>
         <div className="lib-list">
           {archs.map((a) => {

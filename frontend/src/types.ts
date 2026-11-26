@@ -211,7 +211,7 @@ export interface Version {
   commitId: string | null;
 }
 
-// ------------------------------------------------------------ component library & configurator
+// ------------------------------------------------------------ component library & systems
 export type ModelTemplate = "empty" | "library" | "architecture";
 
 /** Where a catalog element is declared. */
