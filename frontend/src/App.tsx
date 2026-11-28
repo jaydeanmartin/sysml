@@ -28,13 +28,13 @@ type Tab = "diagram" | "library" | "systems" | "missions" | "geometry" | "specif
 const CATALOG_TABS: Tab[] = ["library", "systems", "missions", "geometry", "specification"];
 // [panel, label, icon, tooltip] in sidebar order
 const PANELS: [Tab, string, string, string][] = [
-  ["diagram", "Diagram", "◫", "Structure, interconnection, requirement and behavior diagrams"],
-  ["library", "Library", "▤", "Component and behavior types and their catalog instances"],
   ["systems", "Systems", "⚙", "System instances: configure them from catalog components and behaviors, evaluate them and check their controllability"],
   ["missions", "Missions", "⚑", "Plan missions as ordered behaviors and check them against system instances"],
+  ["library", "Library", "▤", "Component and behavior types and their catalog instances"],
   ["geometry", "3-D", "◈", "3-D geometry of system instances, generated from their components"],
   ["specification", "Specification", "☰", "Requirement hierarchy: statements and instances of requirement types, checked for every system and component"],
   ["requirements", "Requirements", "✓", "Requirements, satisfy relations and verdicts"],
+  ["diagram", "Diagram", "◫", "Structure, interconnection, requirement and behavior diagrams"],
   ["execute", "Execute", "▶", "Run calcs, analyses, actions and state machines"],
   ["analyses", "Analyses", "ƒ", "REST analyses the model can call"],
   ["history", "History", "⟲", "Versions and runs of the model"],
