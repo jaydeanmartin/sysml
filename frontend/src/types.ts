@@ -309,6 +309,9 @@ export interface CatalogRequirement extends Located {
   subjectTypeId: string;
   /** names of its in parameters (mission requirements have some) */
   params: string[];
+  isAbstract?: boolean;
+  /** its require/assume constraints, as written */
+  constraints?: { kind: string; text: string }[];
   /** a control test (#ControlTest): its attributes say what the control simulation flies */
   isTest?: boolean;
   /** attribute -> value expression */

@@ -364,7 +364,9 @@ label.inline input { width: auto; }
 /* ------------------------------------------------------------ right side */
 /* ------------------------------------------------------------ panel navigation sidebar */
 .workspace { display: flex; min-height: 0; }
-.workspace > .split { flex: 1; min-width: 0; }
+.workspace > .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.content > .split { flex: 1; }
+.sysml-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
 .sidenav { width: 168px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; background: var(--surface-2); border-right: 1px solid var(--line); overflow-y: auto; transition: width .12s; }
 .sidenav button { display: flex; align-items: center; gap: 10px; border: none; border-radius: 6px; background: none; padding: 7px 8px; color: var(--muted); font-weight: 500; text-align: left; white-space: nowrap; position: relative; }
 .sidenav button:hover:not(:disabled) { background: var(--surface); color: var(--text); }
@@ -550,19 +552,8 @@ button.link:disabled { color: var(--muted); }
 .seg.c4 { background: var(--step-4); } .step-chip.c4 { color: var(--step-4); }
 .seg.c5 { background: var(--step-5); } .step-chip.c5 { color: var(--step-5); }
 
-/* ------------------------------------------------------------ modeless editor window */
 /* Floats over the workspace without blocking it: no backdrop, the diagram and tabs stay usable. */
-.float-win { position: fixed; z-index: 30; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-lg); overflow: hidden; }
-.float-win.min .float-body { display: none; }
-.float-title { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
-.float-win.min .float-title { border-bottom: none; }
-.float-title button.icon { padding: 0 7px; line-height: 20px; }
-.float-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.float-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--line-strong) 50%, var(--line-strong) 60%, transparent 60%, transparent 72%, var(--line-strong) 72%, var(--line-strong) 82%, transparent 82%); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.toolbar .push-right { margin-left: auto; }
-body.dragging, body.dragging * { cursor: move !important; user-select: none !important; }
-body.resizing, body.resizing * { cursor: nwse-resize !important; user-select: none !important; }
 
 /* ------------------------------------------------------------ 3-D viewer */
 .viewer-wrap { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -653,3 +644,29 @@ td.nowrap { white-space: nowrap; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); }
 .chart-legend .legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .section-polars summary { cursor: pointer; color: var(--muted); }
+
+/* ------------------------------------------------------------ home */
+button.brand { border: none; background: none; padding: 4px 8px; margin-left: -8px; border-radius: 6px; color: var(--text); }
+button.brand:hover:not(:disabled), button.brand.on { background: var(--accent-soft); color: var(--accent); }
+.home { display: flex; flex-direction: column; gap: 10px; max-width: 1000px; }
+.home-hero { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.home-hero .pill { margin-left: 6px; }
+.home-title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.home .section { margin-top: 6px; }
+.home-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.home-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--surface); text-align: left; }
+.home-stat:disabled { cursor: default; opacity: 1; }
+.home-stat-n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.home-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.home-link { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--surface); text-align: left; }
+.home-link-icon { font-size: 18px; width: 22px; text-align: center; color: var(--accent); }
+.home-link-tip { display: block; margin-top: 2px; font-weight: 400; }
+.home tr.sel td { background: var(--accent-soft); }
+.req-text { margin-top: 2px; white-space: pre-wrap; }
+.evidence-row > td { background: var(--surface); }
+.evidence { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px 6px 16px; border-left: 3px solid var(--accent-soft); }
+.evidence .pill { margin-left: 6px; }
+.evidence-check { display: flex; flex-direction: column; gap: 4px; }
+.evidence-cmp { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.evidence-terms { width: auto; }
+.evidence-terms td { padding-right: 16px; }

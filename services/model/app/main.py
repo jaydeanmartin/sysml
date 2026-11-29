@@ -1262,7 +1262,7 @@ def _run_missions(
                 "name": s["name"],
                 "behavior": s["behavior"].rsplit("::", 1)[-1],
                 "performedBy": s["performedBy"].rsplit("::", 1)[-1],
-                **{x: _value(got.get(f"{s['var']}.{x}")) for x in fs},
+                **{x: _scalar(got.get(f"{s['var']}.{x}")) for x in fs},
             }
             for s, fs in p["steps"]
         ]
@@ -1329,7 +1329,7 @@ def _run_missions(
                             (
                                 rid, run_id, project_id, commit_id, mtype["qualifiedName"], key,
                                 Jsonb(draft_steps) if key == "draft" else None, cfg_qn, sim_q, sres["toolName"], sres["toolVersion"],
-                                sres["_hash"], Jsonb(sres["_sent"]), Jsonb(sres.get("outputs")), Jsonb(sres.get("units") or {}),
+                                sres["_hash"], Jsonb(sres["_sent"]), Jsonb(sres["outputs"]) if sres.get("outputs") is not None else None, Jsonb(sres.get("units") or {}),
                                 Jsonb({rq: res["verdicts"].get(rq) for rq in mine}), Jsonb(mine), sres.get("error"), sres.get("_reused"),
                             ),
                         )
@@ -1365,7 +1365,7 @@ def _stored_result(project_id: Any, commit_id: Any, mission: str, system: str, s
     with db.pool.connection() as c:
         return c.execute(
             """SELECT id, commit_id, mission, system, outputs, units FROM models.simulation_result
-               WHERE tool_name=%s AND input_hash=%s AND outputs IS NOT NULL
+               WHERE tool_name=%s AND input_hash=%s AND jsonb_typeof(outputs) = 'object'
                ORDER BY (project_id=%s AND commit_id IS NOT DISTINCT FROM %s AND mission=%s AND system=%s AND simulation=%s) DESC,
                         created_at DESC
                LIMIT 1""",
@@ -1425,6 +1425,14 @@ def _value(v: str | None) -> Any:
             pass
     n = _number(v)
     return v if n is None else n
+
+
+def _scalar(v: str | None) -> Any:
+    """An evaluated value that is one quantity, as JSON. The interpreter prints a
+    behavior's ``in`` parameters as sequences of one (``in :>> powerFactor = 1.4``
+    evaluates to ``[1.4]``); a mission step or a behavior has one value each."""
+    x = _value(v)
+    return x[0] if isinstance(x, list) and len(x) == 1 and isinstance(x[0], (int, float, bool, str)) else x
 
 
 @app.post("/projects/{project_id}/catalog/missions/simulate")
@@ -1532,13 +1540,16 @@ def _evidence_status(project_id: uuid.UUID, evidence: list[dict[str, Any]]) -> l
             if r:
                 latest = c.execute(
                     """SELECT id, input_hash, tool_version, verdicts FROM models.simulation_result
-                       WHERE project_id=%s AND mission=%s AND system=%s AND simulation=%s AND outputs IS NOT NULL
+                       WHERE project_id=%s AND mission=%s AND system=%s AND simulation=%s AND jsonb_typeof(outputs) = 'object'
                        ORDER BY created_at DESC LIMIT 1""",
                     (project_id, r["mission"], r["system"], r["simulation"]),
                 ).fetchone()
-                latest_id = str(latest["id"])
-                same = (latest["input_hash"], latest["tool_version"], latest["verdicts"]) == (r["input_hash"], r["tool_version"], r["verdicts"])
-                status = "current" if same else "outdated"
+                if latest:
+                    latest_id = str(latest["id"])
+                    same = (latest["input_hash"], latest["tool_version"], latest["verdicts"]) == (r["input_hash"], r["tool_version"], r["verdicts"])
+                    status = "current" if same else "outdated"
+                else:
+                    status = "outdated"  # its simulation has no successful result
             out.append({**e, "status": status, "result": _result_json(r, full=False) if r else None, "latestResultId": latest_id})
     return out
 
@@ -1656,7 +1667,7 @@ def _behavior_inputs(cat: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str,
         i = insts.get(qn or "")
         if not i:
             continue
-        vals = {k: _value(v) for k, v in i["values"].items()}
+        vals = {k: _scalar(v) for k, v in i["values"].items()}
         out.append({
             "slot": slot, "behavior": short_name(i["component"]), "instance": i["name"],
             **{k: v for k, v in vals.items() if isinstance(v, (int, float, bool))},
@@ -1800,7 +1811,7 @@ def _run_system(
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (
                             rid, run_id, project_id, commit_id, "", SYSTEM_KEY, None, cfg_qn, sim_q, res["toolName"], res["toolVersion"],
-                            res["_hash"], Jsonb(res["_sent"]), Jsonb(res.get("outputs")), Jsonb(res.get("units") or {}),
+                            res["_hash"], Jsonb(res["_sent"]), Jsonb(res["outputs"]) if res.get("outputs") is not None else None, Jsonb(res.get("units") or {}),
                             Jsonb(res["verdicts"]), Jsonb(res["verification"]), res.get("error"), res.get("_reused"),
                         ),
                     )

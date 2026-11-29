@@ -32,6 +32,10 @@ GRAPH = {
         node("A__Car__motor", "part", "motor", "A__Car", file="Arch.sysml", typeId="L__Motor", typeName="Motor"),
         node("A__Req", "requirement def", "Req", "A", file="Arch.sysml"),
         node("A__Req__car", "subject", "car", "A__Req", file="Arch.sysml", typeId="A__Car"),
+        # abstract: a type for specification instances, which bind its threshold
+        node("A__Limit", "requirement def", "Limit", "A", file="Arch.sysml", isAbstract=True),
+        node("A__Limit__car", "subject", "car", "A__Limit", file="Arch.sysml", typeId="A__Car"),
+        node("A__Limit__max", "attribute", "max", "A__Limit", file="Arch.sysml", typeName="Real"),
         node("A__base", "part", "base", "A", file="Arch.sysml", typeId="A__Car", typeName="Car"),
         node("A__base__gearbox", "part", "gearbox", "A__base", file="Arch.sysml", subsets="L__Cat__m6", redefines="A__Car__gearbox"),
     ],
@@ -66,7 +70,7 @@ def test_slots_accept_instances_of_specializations(cat):
     slots = {s["name"]: s for s in car["slots"]}
     assert slots["gearbox"]["candidates"] == ["L__Cat__m6"]
     assert slots["motor"]["candidates"] == ["L__Cat__e1"]
-    assert car["requirements"] == ["A::Req"]
+    assert car["requirements"] == ["A::Req"]  # not the abstract A::Limit
 
 
 def test_configurations_resolve_assignments(cat):

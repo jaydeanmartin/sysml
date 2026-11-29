@@ -17,6 +17,7 @@ import { ExecutePanel } from "./panels/ExecutePanel";
 import { HistoryPanel } from "./panels/HistoryPanel";
 import { LibraryPanel } from "./panels/LibraryPanel";
 import { MissionsPanel } from "./panels/MissionsPanel";
+import { HomePanel } from "./panels/HomePanel";
 import { GeometryPanel } from "./panels/GeometryPanel";
 import { SpecificationPanel } from "./panels/SpecificationPanel";
 import { RequirementsPanel } from "./panels/RequirementsPanel";
@@ -24,14 +25,14 @@ import { SNIPPETS } from "./snippets";
 import { useTheme, type ThemePref } from "./theme";
 import type { Catalog, CatalogChange, Diagnostic, GNode, Graph, Loc, Located, Model, ModelSummary, ModelTemplate, Project, Run, RunRequest } from "./types";
 
-type Tab = "diagram" | "library" | "systems" | "missions" | "geometry" | "specification" | "requirements" | "execute" | "analyses" | "history";
-const CATALOG_TABS: Tab[] = ["library", "systems", "missions", "geometry", "specification"];
+type Tab = "home" | "diagram" | "library" | "systems" | "missions" | "geometry" | "specification" | "requirements" | "execute" | "analyses" | "history";
+const CATALOG_TABS: Tab[] = ["home", "library", "systems", "missions", "geometry", "specification"];
 // [panel, label, icon, tooltip] in sidebar order
 const PANELS: [Tab, string, string, string][] = [
-  ["diagram", "Diagram", "◫", "Structure, interconnection, requirement and behavior diagrams"],
-  ["library", "Library", "▤", "Component and behavior types and their catalog instances"],
   ["systems", "Systems", "⚙", "System instances: configure them from catalog components and behaviors, evaluate them and check their controllability"],
   ["missions", "Missions", "⚑", "Plan missions as ordered behaviors and check them against system instances"],
+  ["library", "Library", "▤", "Component and behavior types and their catalog instances"],
+  ["diagram", "SysML", "◫", "The SysML v2 model: structure, interconnection, requirement and behavior diagrams, its text, or both side by side"],
   ["geometry", "3-D", "◈", "3-D geometry of system instances, generated from their components"],
   ["specification", "Specification", "☰", "Requirement hierarchy: statements and instances of requirement types, checked for every system and component"],
   ["requirements", "Requirements", "✓", "Requirements, satisfy relations and verdicts"],
@@ -42,43 +43,18 @@ const PANELS: [Tab, string, string, string][] = [
 const NAV_COLLAPSED_KEY = "studio.navCollapsed";
 const EMPTY: Graph = { nodes: [], edges: [] };
 
-// ---------------------------------------------------------------- modeless editor window
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-interface EditorWindow {
-  floating: boolean;
-  min: boolean;
-  rect: Rect;
-}
-const EDITOR_WINDOW_KEY = "studio.editorWindow";
-const TITLE_H = 30;
-
-/** Keep a window's title bar on screen, and the window no larger than the viewport. */
-function clampRect(r: Rect): Rect {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const w = Math.min(Math.max(r.w, 320), vw);
-  const h = Math.min(Math.max(r.h, 160), vh - 8);
-  return { w, h, x: Math.min(Math.max(r.x, 80 - w), vw - 80), y: Math.min(Math.max(r.y, 0), vh - TITLE_H) };
-}
-
-function loadEditorWindow(): EditorWindow {
-  const initial: EditorWindow = {
-    floating: true,
-    min: false,
-    rect: { x: 184, y: 60, w: Math.min(680, Math.round(window.innerWidth * 0.45)), h: window.innerHeight - 110 },
-  };
+// ---------------------------------------------------------------- SysML panel layout
+/** What the SysML panel shows: the diagram, the text, or both side by side. */
+type SysmlView = "diagram" | "text" | "split";
+const SYSML_VIEW_KEY = "studio.sysmlView";
+function loadSysmlView(): SysmlView {
   try {
-    const got = JSON.parse(localStorage.getItem(EDITOR_WINDOW_KEY) || "null");
-    if (got && typeof got.floating === "boolean" && got.rect) return { ...initial, ...got, rect: clampRect(got.rect) };
+    const v = localStorage.getItem(SYSML_VIEW_KEY);
+    if (v === "diagram" || v === "text" || v === "split") return v;
   } catch {
-    /* ignore a malformed setting */
+    /* storage unavailable */
   }
-  return { ...initial, rect: clampRect(initial.rect) };
+  return "split";
 }
 
 export default function App() {
@@ -93,7 +69,7 @@ export default function App() {
   const [parsing, setParsing] = useState(false);
   const [parseMs, setParseMs] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("diagram");
+  const [tab, setTab] = useState<Tab>("home");
   const [view, setView] = useState<ViewKind>("structure");
   const [ibdContext, setIbdContext] = useState<string | null>(null);
   const [active, setActive] = useState<Set<string>>(new Set());
@@ -113,16 +89,20 @@ export default function App() {
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [catalogTick, setCatalogTick] = useState(0);
   const editor = useRef<EditorHandle>(null);
-  const [editorWin, setEditorWin] = useState<EditorWindow>(loadEditorWindow);
-  useEffect(() => localStorage.setItem(EDITOR_WINDOW_KEY, JSON.stringify(editorWin)), [editorWin]);
+  const [sysmlView, setSysmlView] = useState<SysmlView>(loadSysmlView);
   useEffect(() => {
-    const fit = () => setEditorWin((w) => ({ ...w, rect: clampRect(w.rect) }));
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    try {
+      localStorage.setItem(SYSML_VIEW_KEY, sysmlView);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [sysmlView]);
+  /** Open the SysML panel with its text showing. */
+  const showEditor = useCallback(() => {
+    setTab("diagram");
+    setSysmlView((v) => (v === "diagram" ? "split" : v));
   }, []);
-  /** Restore a minimized editor window. */
-  const showEditor = useCallback(() => setEditorWin((w) => (w.min ? { ...w, min: false } : w)), []);
-  /** Select a location's text in the editor; restore the editor first unless told not to. */
+  /** Select a location's text in the editor; open the SysML text first unless told not to. */
   const revealText = useCallback(
     (loc: Loc, restore = true) => {
       if (restore) showEditor();
@@ -328,7 +308,7 @@ export default function App() {
   const select = (id: string | null, reveal = true) => {
     setSelected(id);
     const n = id ? nodesById.get(id) : undefined;
-    if (reveal && n?.loc) revealText(n.loc, false); // a diagram click does not restore a minimized editor
+    if (reveal && n?.loc) revealText(n.loc, false); // a diagram click does not open hidden text
   };
 
   const onCursor = (line: number, col: number) => {
@@ -346,9 +326,8 @@ export default function App() {
   };
 
   const insert = (text: string, where: "cursor" | "packageEnd" = "packageEnd") => {
-    showEditor();
     editor.current?.insert(text, where);
-    flash("Inserted into the model — the diagram updates as you edit.");
+    flash(tab === "diagram" && sysmlView !== "diagram" ? "Inserted into the model — the diagram updates as you edit." : "Inserted into the model — open SysML to see the text.");
   };
 
   const createModel = async () => {
@@ -407,28 +386,9 @@ export default function App() {
     window.addEventListener("mouseup", up);
   };
 
-  /** Move (title bar) or resize (corner) the floating editor; the rest of the UI stays usable. */
-  const onWindowDrag = (e: React.MouseEvent, mode: "move" | "resize") => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const start = { mx: e.clientX, my: e.clientY, ...editorWin.rect };
-    document.body.classList.add(mode === "move" ? "dragging" : "resizing");
-    const move = (ev: MouseEvent) => {
-      const dx = ev.clientX - start.mx;
-      const dy = ev.clientY - start.my;
-      const r = mode === "move" ? { ...start, x: start.x + dx, y: start.y + dy } : { ...start, w: start.w + dx, h: start.h + dy };
-      setEditorWin((w) => ({ ...w, rect: clampRect(r) }));
-    };
-    const up = () => {
-      document.body.classList.remove("dragging", "resizing");
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  };
-  const editorVisible = !editorWin.min;
-  const modelName = models.find((m) => m.id === modelId)?.name || "";
+  const sysmlTab = tab === "diagram";
+  const showText = sysmlTab && sysmlView !== "diagram";
+  const showRight = !sysmlTab || sysmlView !== "text";
 
   const editorPane = (
     <>
@@ -441,11 +401,6 @@ export default function App() {
         <button title="Capture a requirement" onClick={() => setTab("requirements")}>
           + Requirement
         </button>
-        {!editorWin.floating && (
-          <button className="push-right" title="Float the editor in a movable window over the workspace" onClick={() => setEditorWin((w) => ({ ...w, floating: true, min: false }))}>
-            ⧉ Float
-          </button>
-        )}
       </div>
       <Editor
         ref={editor}
@@ -478,9 +433,9 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
+        <button className={`brand${tab === "home" ? " on" : ""}`} title="Home: the project at a glance" aria-current={tab === "home" ? "page" : undefined} onClick={() => setTab("home")}>
           <span className="logo">◧</span> SysML v2 Studio
-        </div>
+        </button>
         <label className="sel">
           <span>Project</span>
           <select value={projectId || ""} onChange={(e) => setProjectId(e.target.value)}>
@@ -523,136 +478,159 @@ export default function App() {
           {PANELS.map(([k, label, icon, tip]) => (
             <button key={k} className={tab === k ? "on" : ""} title={navCollapsed ? `${label}: ${tip}` : tip} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
               <span className="nav-icon">{icon}</span>
-              <span className="nav-label">{label}</span>
+              <span className="nav-label">
+                {label}
+                {k === "diagram" && dirty && " ●"}
+              </span>
             </button>
           ))}
-          <div className="nav-sep" />
-          <button
-            className={editorVisible ? "on-soft" : ""}
-            title={editorVisible ? "Minimize the SysML v2 text editor" : "Show the SysML v2 text editor"}
-            aria-pressed={editorVisible}
-            onClick={() => setEditorWin((w) => ({ ...w, min: !w.min }))}
-          >
-            <span className="nav-icon">✎</span>
-            <span className="nav-label">Editor{dirty && " ●"}</span>
-          </button>
           <div className="grow" />
           <button className="nav-collapse" title={navCollapsed ? "Expand the sidebar" : "Collapse the sidebar"} onClick={() => setNavCollapsed((c) => !c)}>
             <span className="nav-icon">{navCollapsed ? "»" : "«"}</span>
             <span className="nav-label">Collapse</span>
           </button>
         </nav>
-        <main className="split" style={{ gridTemplateColumns: editorWin.floating || editorWin.min ? "1fr" : `${leftPct}% 6px 1fr` }}>
-          {!editorWin.floating && (
-            <>
-              {/* hidden rather than unmounted, so the editor keeps its cursor and undo history */}
-              <section className="left" style={editorWin.min ? { display: "none" } : undefined}>{editorPane}</section>
-              {!editorWin.min && <div className="divider" onMouseDown={onDividerDown} />}
-            </>
-          )}
-          <section className="right">
-            {tab === "diagram" && (
-              <div className="diagram-wrap">
-                <div className="diagram-bar">
-                  <div className="seg">
-                    {(
-                      [
-                        ["structure", "Structure"],
-                        ["interconnection", "Interconnection"],
-                        ["requirements", "Requirements"],
-                        ["behavior", "Behavior"],
-                      ] as [ViewKind, string][]
-                    ).map(([k, l]) => (
-                      <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                  {view === "interconnection" && candidates.length > 0 && (
-                    <select value={ibdContext || ""} onChange={(e) => setIbdContext(e.target.value)}>
-                      {candidates.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.kind} {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {active.size > 0 && <span className="pill warn">▶ execution trace</span>}
-                </div>
-                <Diagram model={diagram} selected={selected} active={active} onSelect={(id) => select(id)} fitKey={`${modelId}:${view}:${ibdContext}`} />
-                {sel && (
-                  <div className="inspector">
-                    <div className="muted small">
-                      {sel.kind} {sel.tool && <span className="pill warn">⚡ REST {sel.tool.toolName}</span>}
-                    </div>
-                    <div className="strong mono">{sel.qualifiedName || sel.name}</div>
-                    <code className="block">{sel.header}</code>
-                    {sel.doc && <div className="small">{sel.doc}</div>}
-                    {sel.loc && <div className="muted small">line {sel.loc.line}–{sel.loc.endLine}</div>}
-                  </div>
-                )}
+        <main className="content">
+          {sysmlTab && (
+            <div className="sysml-bar">
+              <div className="seg" role="group" aria-label="SysML view">
+                {(
+                  [
+                    ["diagram", "Diagram"],
+                    ["split", "Side by side"],
+                    ["text", "Text"],
+                  ] as [SysmlView, string][]
+                ).map(([k, l]) => (
+                  <button key={k} className={sysmlView === k ? "on" : ""} aria-pressed={sysmlView === k} onClick={() => setSysmlView(k)}>
+                    {l}
+                  </button>
+                ))}
               </div>
-            )}
-            {tab === "requirements" && modelId && (
-              <RequirementsPanel
-                modelId={modelId}
-                refreshKey={`${saved?.headVersion}:${lastRun?.id}`}
-                dirty={dirty}
-                graph={graph}
-                onReveal={(loc, id) => {
-                  setSelected(id);
-                  revealText(loc);
-                }}
-                onInsert={(t) => insert(t)}
-                onCheckAll={async () => {
-                  await runModel({ kind: "satisfy" });
-                }}
-              />
-            )}
-            {tab === "execute" && (
-              <ExecutePanel
-                graph={graph}
-                busy={running}
-                lastRun={lastRun}
-                onRun={runModel}
-                onActive={(ids, focus) => {
-                  setActive(new Set(ids));
-                  if (focus) setSelected(focus);
-                }}
-              />
-            )}
-            {catalogTab && projectId && (
-              <>
-                {tab === "library" ? (
-                  <LibraryPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
-                ) : tab === "specification" ? (
-                  <SpecificationPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
-                ) : tab === "geometry" ? (
-                  <GeometryPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
-                ) : tab === "missions" ? (
-                  <MissionsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
-                ) : (
-                  <SystemsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
-                )}
-              </>
-            )}
-            {tab === "analyses" && <AnalysesPanel onInsert={(t) => insert(t)} />}
-            {tab === "history" && modelId && projectId && (
-              <HistoryPanel
-                projectId={projectId}
-                modelId={modelId}
-                refreshKey={`${saved?.headVersion}:${lastRun?.id}`}
-                onRestore={(src, v) => {
-                  setSource(src);
-                  flash(`Loaded version ${v} into the editor — save to make it the head version.`);
-                }}
-                onShowRun={(r) => {
-                  setLastRun(r);
-                  setTab("execute");
-                }}
-              />
-            )}
-          </section>
+            </div>
+          )}
+          <div className="split" style={{ gridTemplateColumns: showText && showRight ? `${leftPct}% 6px 1fr` : "1fr" }}>
+            {/* always mounted, only hidden, so the editor keeps its cursor and undo history */}
+            <section className="left" style={showText ? undefined : { display: "none" }}>{editorPane}</section>
+            {showText && showRight && <div className="divider" onMouseDown={onDividerDown} />}
+            <section className="right" style={showRight ? undefined : { display: "none" }}>
+              {tab === "diagram" && (
+                <div className="diagram-wrap">
+                  <div className="diagram-bar">
+                    <div className="seg">
+                      {(
+                        [
+                          ["structure", "Structure"],
+                          ["interconnection", "Interconnection"],
+                          ["requirements", "Requirements"],
+                          ["behavior", "Behavior"],
+                        ] as [ViewKind, string][]
+                      ).map(([k, l]) => (
+                        <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    {view === "interconnection" && candidates.length > 0 && (
+                      <select value={ibdContext || ""} onChange={(e) => setIbdContext(e.target.value)}>
+                        {candidates.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.kind} {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {active.size > 0 && <span className="pill warn">▶ execution trace</span>}
+                  </div>
+                  <Diagram model={diagram} selected={selected} active={active} onSelect={(id) => select(id)} fitKey={`${modelId}:${view}:${ibdContext}:${sysmlView}`} />
+                  {sel && (
+                    <div className="inspector">
+                      <div className="muted small">
+                        {sel.kind} {sel.tool && <span className="pill warn">⚡ REST {sel.tool.toolName}</span>}
+                      </div>
+                      <div className="strong mono">{sel.qualifiedName || sel.name}</div>
+                      <code className="block">{sel.header}</code>
+                      {sel.doc && <div className="small">{sel.doc}</div>}
+                      {sel.loc && <div className="muted small">line {sel.loc.line}–{sel.loc.endLine}</div>}
+                    </div>
+                  )}
+                </div>
+              )}
+              {tab === "requirements" && modelId && (
+                <RequirementsPanel
+                  modelId={modelId}
+                  refreshKey={`${saved?.headVersion}:${lastRun?.id}`}
+                  dirty={dirty}
+                  graph={graph}
+                  onReveal={(loc, id) => {
+                    setSelected(id);
+                    revealText(loc);
+                  }}
+                  onInsert={(t) => insert(t)}
+                  onCheckAll={async () => {
+                    await runModel({ kind: "satisfy" });
+                  }}
+                />
+              )}
+              {tab === "execute" && (
+                <ExecutePanel
+                  graph={graph}
+                  busy={running}
+                  lastRun={lastRun}
+                  onRun={runModel}
+                  onActive={(ids, focus) => {
+                    setActive(new Set(ids));
+                    if (focus) setSelected(focus);
+                  }}
+                />
+              )}
+              {tab === "home" && (
+                <HomePanel<Tab>
+                  project={projects.find((p) => p.id === projectId) || null}
+                  models={models}
+                  modelId={modelId}
+                  catalog={catalog}
+                  loading={catalogLoading}
+                  errorCount={errors.length}
+                  dirty={dirty}
+                  panels={PANELS.map(([k, label, icon, tip]) => ({ tab: k, label, icon, tip }))}
+                  onOpen={setTab}
+                  onOpenModel={setModelId}
+                  onNewModel={() => setNewModel({ name: "", template: "empty" })}
+                />
+              )}
+              {catalogTab && tab !== "home" && projectId && (
+                <>
+                  {tab === "library" ? (
+                    <LibraryPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  ) : tab === "specification" ? (
+                    <SpecificationPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  ) : tab === "geometry" ? (
+                    <GeometryPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  ) : tab === "missions" ? (
+                    <MissionsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  ) : (
+                    <SystemsPanel projectId={projectId} catalog={catalog} loading={catalogLoading} error={catalogError} dirty={dirty} ensureSaved={ensureSaved} onChange={changeCatalog} onOpen={openElement} />
+                  )}
+                </>
+              )}
+              {tab === "analyses" && <AnalysesPanel onInsert={(t) => insert(t)} />}
+              {tab === "history" && modelId && projectId && (
+                <HistoryPanel
+                  projectId={projectId}
+                  modelId={modelId}
+                  refreshKey={`${saved?.headVersion}:${lastRun?.id}`}
+                  onRestore={(src, v) => {
+                    setSource(src);
+                    flash(`Loaded version ${v} into the editor — save to make it the head version.`);
+                  }}
+                  onShowRun={(r) => {
+                    setLastRun(r);
+                    setTab("execute");
+                  }}
+                />
+              )}
+            </section>
+          </div>
         </main>
       </div>
 
@@ -664,33 +642,6 @@ export default function App() {
         <span>{dirty ? "● unsaved changes" : "all changes saved"}</span>
       </footer>
 
-      {editorWin.floating && (
-        <div
-          className={`float-win${editorWin.min ? " min" : ""}`}
-          style={{ left: editorWin.rect.x, top: editorWin.rect.y, width: editorWin.rect.w, height: editorWin.min ? undefined : editorWin.rect.h }}
-          role="dialog"
-          aria-modal="false"
-          aria-label="SysML v2 text editor"
-        >
-          <div className="float-title" onMouseDown={(e) => onWindowDrag(e, "move")} onDoubleClick={() => setEditorWin((w) => ({ ...w, min: !w.min }))}>
-            <span className="strong">SysML v2 text</span>
-            <span className="muted small ellipsis">
-              {modelName}
-              {dirty && " ●"}
-              {errors.length > 0 && ` · ${errors.length} error${errors.length > 1 ? "s" : ""}`}
-            </span>
-            <span className="grow" />
-            <button className="icon" title={editorWin.min ? "Restore" : "Minimize"} onMouseDown={(e) => e.stopPropagation()} onClick={() => setEditorWin((w) => ({ ...w, min: !w.min }))}>
-              {editorWin.min ? "▢" : "–"}
-            </button>
-            <button className="icon" title="Dock the editor beside the workspace" onMouseDown={(e) => e.stopPropagation()} onClick={() => setEditorWin((w) => ({ ...w, floating: false, min: false }))}>
-              ⇤
-            </button>
-          </div>
-          <div className="float-body">{editorPane}</div>
-          {!editorWin.min && <div className="float-resize" title="Resize" onMouseDown={(e) => onWindowDrag(e, "resize")} />}
-        </div>
-      )}
 
       {toast && <div className={`toast${toast.bad ? " bad" : ""}`}>{toast.text}</div>}
 

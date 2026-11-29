@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { Architecture, CatalogChange, ComponentInstance, SystemConfiguration } from "../types";
+import type { Architecture, CatalogChange, ComponentInstance, SpecRequirement, SystemConfiguration } from "../types";
 import { ControlPanel } from "./ControlPanel";
-import { NAME_RE, errorText, partText, ref, short, type CatalogPanelProps } from "./catalogUtil";
+import { RequirementEvidence, type EvidenceSource } from "./RequirementEvidence";
+import { NAME_RE, errorText, short, type CatalogPanelProps } from "./catalogUtil";
 import { reqLabel, useComponentChecks } from "./componentChecks";
 
 interface Draft {
@@ -16,12 +17,13 @@ interface Draft {
   replace: string | null;
 }
 
+/** One system instance evaluated: its derived attributes and its requirement verdicts. */
 interface Evaluation {
   at: string;
-  /** config qualified name -> attribute -> value */
-  values: Record<string, Record<string, string>>;
-  /** config qualified name -> requirement qualified name -> verdict */
-  verdicts: Record<string, Record<string, "holds" | "fails" | "error">>;
+  /** attribute -> value */
+  values: Record<string, string>;
+  /** requirement qualified name -> verdict */
+  verdicts: Record<string, "holds" | "fails" | "error">;
   errors: string[];
 }
 
@@ -35,7 +37,9 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
-  const [evals, setEvals] = useState<Record<string, Evaluation>>({});
+  const [evals, setEvals] = useState<Record<string, Evaluation>>({}); // system instance -> its last evaluation
+  const [openReq, setOpenReq] = useState<string | null>(null); // requirement whose evidence is shown
+  useEffect(() => setOpenReq(null), [selQn]);
   const compChecks = useComponentChecks(projectId, catalog);
 
   const archs = catalog?.architectures || [];
@@ -43,22 +47,38 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
   const configs = useMemo(() => (catalog?.configurations || []).filter((c) => arch && c.architectureId === arch.id), [catalog, arch]);
   const instById = useMemo(() => new Map((catalog?.instances || []).map((i) => [i.id, i])), [catalog]);
   const instByQn = useMemo(() => new Map((catalog?.instances || []).map((i) => [i.qualifiedName, i])), [catalog]);
-  const evaluation = arch ? evals[arch.qualifiedName] : undefined;
-  // what the comparison checks: requirement defs that apply to every system of the
+  const evaluation = selQn ? evals[selQn] : undefined;
+  // what Evaluate checks: requirement defs that apply to every system of the
   // architecture, and the specification's system-level instances that apply to some
   const checks = useMemo(() => {
     if (!arch || !catalog) return [];
     const mine = new Set(configs.map((c) => c.qualifiedName));
+    const defDoc = (q: string | null) => (q && catalog.requirements.find((x) => x.qualifiedName === q)?.doc) || "";
     return [
-      ...arch.requirements.map((q) => ({
-        key: q, label: short(q), sub: "", doc: catalog.requirements.find((x) => x.qualifiedName === q)?.doc || q, applies: (_: string) => true,
-      })),
+      ...arch.requirements.map((q) => {
+        const d = catalog.requirements.find((x) => x.qualifiedName === q);
+        const evidence: EvidenceSource = {
+          subject: d?.subject || "",
+          constraints: d?.constraints || [],
+          parameters: Object.entries(d?.attributes || {}).map(([name, value]) => ({ name, value })),
+        };
+        return {
+        key: q, label: short(q), sub: "", source: "architecture", text: defDoc(q), evidence, doc: catalog.requirements.find((x) => x.qualifiedName === q)?.doc || q, applies: (_: string) => true,
+        };
+      }),
       ...catalog.specification
         .filter((r) => r.level === "system" && r.type && !r.measured.length && r.appliesTo.some((q) => mine.has(q)))
         .map((r) => ({
           key: r.qualifiedName,
           label: r.shortName || r.name,
           sub: r.name,
+          source: r.explicit ? "satisfy" : "specification",
+          text: reqText(r, defDoc(r.type)),
+          evidence: {
+            subject: r.subject || "",
+            constraints: r.constraints,
+            parameters: r.parameters.map((p) => ({ name: p.name, value: p.value ?? null })),
+          } as EvidenceSource,
           doc: [
             r.doc,
             r.explicit ? `Applies to ${r.appliesTo.map(short).join(", ")} (satisfy).` : "",
@@ -147,45 +167,38 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
     if (r) setSelQn(null);
   };
 
-  /** One evaluate run per model: every derived attribute of every system
-   *  instance, and Req(system) for each applicable requirement def. */
-  const evaluate = async () => {
-    if (!arch || !configs.length) return;
+  /** One evaluate run for the system instance being viewed: its derived
+   *  attributes, and Req(system) for each requirement that applies to it. */
+  const evaluate = async (qn: string) => {
+    const cfg = configs.find((c) => c.qualifiedName === qn);
+    if (!arch || !cfg?.modelId) return;
     if (!(await ensureSaved())) return;
     setEvaluating(true);
     const out: Evaluation = { at: new Date().toLocaleTimeString(), values: {}, verdicts: {}, errors: [] };
     try {
-      const byModel = new Map<string, SystemConfiguration[]>();
-      for (const c of configs) if (c.modelId) byModel.set(c.modelId, [...(byModel.get(c.modelId) || []), c]);
-      for (const [modelId, cs] of byModel) {
-        const exprs: { cfg: string; key: string; req?: boolean; text: string }[] = [];
-        for (const c of cs) {
-          for (const a of arch.attributes) exprs.push({ cfg: c.qualifiedName, key: a.name, text: `${c.qualifiedName}.${a.name}` });
-          for (const r of checks) if (r.applies(c.qualifiedName)) exprs.push({ cfg: c.qualifiedName, key: r.key, req: true, text: `${r.key}(${c.qualifiedName})` });
-        }
-        const runRes = await api.run(modelId, { kind: "evaluate", expression: exprs.map((e) => e.text).join("\n"), trace: false });
-        const got = new Map((runRes.result?.checks || []).map((ch) => [ch.subject, ch.values[0]?.value]));
-        for (const e of exprs) {
-          const v = got.get(e.text);
-          if (e.req) {
-            (out.verdicts[e.cfg] ||= {})[e.key] = v === "true" ? "holds" : v === "false" ? "fails" : "error";
-          } else if (v !== undefined) {
-            (out.values[e.cfg] ||= {})[e.key] = v;
-          }
-        }
-        out.errors.push(...(runRes.result?.errors || []));
+      const exprs: { key: string; req?: boolean; text: string }[] = [
+        ...arch.attributes.map((a) => ({ key: a.name, text: `${qn}.${a.name}` })),
+        ...checks.filter((r) => r.applies(qn)).map((r) => ({ key: r.key, req: true, text: `${r.key}(${qn})` })),
+      ];
+      const runRes = await api.run(cfg.modelId, { kind: "evaluate", expression: exprs.map((e) => e.text).join("\n"), trace: false });
+      const got = new Map((runRes.result?.checks || []).map((ch) => [ch.subject, ch.values[0]?.value]));
+      for (const e of exprs) {
+        const v = got.get(e.text);
+        if (e.req) out.verdicts[e.key] = v === "true" ? "holds" : v === "false" ? "fails" : "error";
+        else if (v !== undefined) out.values[e.key] = v;
       }
+      out.errors.push(...(runRes.result?.errors || []));
     } catch (e) {
       out.errors.push(errorText(e));
     } finally {
       setEvaluating(false);
-      setEvals((m) => ({ ...m, [arch.qualifiedName]: out }));
+      setEvals((m) => ({ ...m, [qn]: out }));
     }
   };
 
-  // the catalog is re-read after every save: refresh a comparison already on screen
+  // the catalog is re-read after every save: refresh the evaluation on screen
   useEffect(() => {
-    if (arch && evals[arch.qualifiedName]) evaluate();
+    if (selQn && evals[selQn]) evaluate(selQn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog]);
 
@@ -206,19 +219,7 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
       </div>
     );
 
-  const scope = draft?.replace ? configs.find((c) => c.qualifiedName === draft.replace)?.package || "" : draft?.package || (arch ? defaultPackage(arch) : "");
   const open = arch && draft ? arch.slots.filter((s) => !draft.assignments[s.name]).length : 0;
-  const preview =
-    arch && draft
-      ? partText(
-          `part ${draft.name || "…"} : ${ref(arch.qualifiedName, scope)}`,
-          [
-            ...arch.slots.filter((s) => draft.assignments[s.name]).map((s) => `part :>> ${s.name} :> ${ref(draft.assignments[s.name]!, scope)};`),
-            ...arch.behaviors.filter((b) => draft.behaviors[b.name]).map((b) => `perform action :>> ${b.name} :> ${ref(draft.behaviors[b.name]!, scope)};`),
-          ],
-          draft.doc
-        )
-      : "";
   const current = draft?.replace ? configs.find((c) => c.qualifiedName === draft.replace) : undefined;
   const changed =
     !current ||
@@ -227,6 +228,19 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
     draft.doc !== (current.doc || "") ||
     arch!.slots.some((s) => (draft.assignments[s.name] || null) !== (current.assignments[s.name] || null)) ||
     arch!.behaviors.some((b) => (draft.behaviors[b.name] || null) !== (current.behaviors[b.name] || null));
+  // requirements of the system in the form: those Evaluate checks, then those of the missions assigned to it
+  const sysQn = draft?.replace || null;
+  const sysModel = sysQn ? configs.find((c) => c.qualifiedName === sysQn)?.modelId || null : null;
+  const sysChecks = checks.filter((c) => (sysQn ? c.applies(sysQn) : c.source === "architecture"));
+  const missionReqs = sysQn && catalog
+    ? catalog.missions
+        .filter((m) => m.assignedTo.includes(sysQn))
+        .flatMap((m) => {
+          const own = [...(catalog.missionTypes.find((t) => t.id === m.missionTypeId)?.requirements || []), ...m.requirements];
+          return own.map((q) => ({ mission: m.name, req: catalog.missionRequirements.find((x) => x.qualifiedName === q) })).filter((x) => x.req);
+        })
+    : [];
+  const defDoc = (q: string | null) => (q && catalog?.requirements.find((x) => x.qualifiedName === q)?.doc) || "";
   // every behavior the architecture performs needs a complete behavior instance
   const unperformed = arch && draft ? arch.behaviors.filter((b) => !draft.behaviors[b.name]).map((b) => b.name) : [];
 
@@ -235,9 +249,6 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
       <div className="panel-bar">
         <button className="primary" disabled={!arch || busy} onClick={() => { setSelQn(null); setDraft(arch ? blank(arch) : null); }}>
           + New system instance
-        </button>
-        <button disabled={!configs.length || evaluating} onClick={evaluate} title="Evaluate the derived attributes and the requirements of every system instance of this architecture">
-          {evaluating ? "Evaluating…" : "▶ Evaluate & check requirements"}
         </button>
         {loading && <span className="hint">Refreshing…</span>}
         {dirty && <span className="hint">Unsaved edits are saved before a change.</span>}
@@ -256,7 +267,7 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
                 .map((c) => (
                   <div key={c.id} className={`lib-item sub${selQn === c.qualifiedName ? " on" : ""}`} onClick={() => pickArch(a.qualifiedName, c.qualifiedName)}>
                     <span className="mono">{c.name}</span>
-                    <VerdictDots verdicts={evals[a.qualifiedName]?.verdicts[c.qualifiedName]} />
+                    <VerdictDots verdicts={evals[c.qualifiedName]?.verdicts} />
                   </div>
                 ))}
             </div>
@@ -442,7 +453,85 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
                     </tbody>
                   </table>
                 )}
-                <code className="block">{preview}</code>
+                <div className="row-between">
+                  <span className="section-title">Requirements</span>
+                  <span>
+                    {evaluation && <span className="muted small">evaluated {evaluation.at} </span>}
+                    <button
+                      disabled={!sysQn || evaluating}
+                      onClick={() => sysQn && evaluate(sysQn)}
+                      title={sysQn ? `Evaluate the derived attributes of ${short(sysQn)} and check its requirements` : "Create the system instance first"}
+                    >
+                      {evaluating ? "Evaluating…" : "▶ Evaluate & check all requirements"}
+                    </button>
+                  </span>
+                </div>
+                {sysChecks.length + missionReqs.length > 0 ? (
+                  <table className="table compact slots">
+                    <thead>
+                      <tr>
+                        <th>Requirement</th>
+                        <th>From</th>
+                        <th>Verdict</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sysChecks.map((r) => {
+                        const v = evaluation?.verdicts[r.key];
+                        const canOpen = !!sysQn && !!sysModel;
+                        const isOpen = canOpen && openReq === r.key;
+                        return (
+                          <Fragment key={r.key}>
+                          <tr
+                            title={canOpen ? `${r.doc}\n\nClick to see why it ${v === "fails" ? "fails" : v === "holds" ? "holds" : "holds or fails"}.` : r.doc}
+                            className={canOpen ? `clickable${isOpen ? " row-on" : ""}` : ""}
+                            aria-expanded={canOpen ? isOpen : undefined}
+                            onClick={() => canOpen && setOpenReq(isOpen ? null : r.key)}
+                          >
+                            <td>
+                              <div className="strong">
+                                {canOpen && <span className="muted">{isOpen ? "▾ " : "▸ "}</span>}
+                                {r.label}
+                              </div>
+                              {r.sub && <div className="muted small">{r.sub}</div>}
+                              {r.text && <div className="small req-text">{r.text}</div>}
+                            </td>
+                            <td className="small muted">{r.source}</td>
+                            <td>
+                              {v ? (
+                                <span className={`pill ${v === "holds" ? "ok" : "bad"}`}>{v === "holds" ? "✓ holds" : v === "fails" ? "✗ fails" : "? error"}</span>
+                              ) : (
+                                <span className="muted small">{sysQn ? "not evaluated" : "create the system to check"}</span>
+                              )}
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr className="evidence-row">
+                              <td colSpan={3}>
+                                <RequirementEvidence key={evaluation?.at} modelId={sysModel!} system={sysQn!} source={r.evidence} verdict={v} />
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
+                        );
+                      })}
+                      {missionReqs.map(({ mission, req }) => (
+                        <tr key={`${mission}:${req!.qualifiedName}`} title={req!.doc || undefined}>
+                          <td>
+                            <div className="strong">{req!.shortName || req!.name}</div>
+                            {req!.shortName && <div className="muted small">{req!.name}</div>}
+                            {reqText(req!, defDoc(req!.type)) && <div className="small req-text">{reqText(req!, defDoc(req!.type))}</div>}
+                          </td>
+                          <td className="small muted">mission {mission}</td>
+                          <td className="muted small">checked in Missions</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <div className="muted small">No requirements apply to {sysQn ? short(sysQn) : `a new ${arch.name}`}.</div>
+                )}
+                {evaluation && evaluation.errors.length > 0 && <div className="error-box">{evaluation.errors.join("\n")}</div>}
                 <div className="row-end">
                   {unperformed.length > 0 && <span className="hint">Choose a behavior for {unperformed.join(", ")}: a {arch.name} must perform every behavior.</span>}
                   {open > 0 && <span className="hint">{open} slot{open > 1 ? "s" : ""} left open (kept as the architecture declares {open > 1 ? "them" : "it"}).</span>}
@@ -454,89 +543,6 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
               </div>
             )}
 
-            <div className="section-title row-between">
-              <span>Compare system instances</span>
-              {evaluation && <span className="muted small">evaluated {evaluation.at}</span>}
-            </div>
-            {configs.length ? (
-              <div className="table-scroll">
-                <table className="table compact">
-                  <thead>
-                    <tr>
-                      <th>System</th>
-                      {arch.slots.map((s) => (
-                        <th key={s.name} className="mono">
-                          {s.name}
-                        </th>
-                      ))}
-                      {arch.behaviors.map((b) => (
-                        <th key={b.name} className="mono" title={`performs ${short(b.type)}`}>
-                          {b.name}
-                        </th>
-                      ))}
-                      {arch.attributes.map((a) => (
-                        <th key={a.name} className="mono num">
-                          {a.name}
-                        </th>
-                      ))}
-                      {checks.map((r) => (
-                        <th key={r.key} title={r.doc}>
-                          {r.label}
-                          {r.sub && <div className="muted small">{r.sub}</div>}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {configs.map((c) => (
-                      <tr key={c.id} className={`clickable${selQn === c.qualifiedName ? " row-on" : ""}`} onClick={() => setSelQn(c.qualifiedName)}>
-                        <td>
-                          <div className="mono strong">{c.name}</div>
-                          {c.doc && <div className="muted small">{c.doc}</div>}
-                          {(() => {
-                            const flies = catalog.missions.filter((m) => m.assignedTo.includes(c.qualifiedName)).map((m) => m.name);
-                            return flies.length ? <div className="small" title="Missions assigned to this system: their requirements apply to it">✈ {flies.join(", ")}</div> : null;
-                          })()}
-                        </td>
-                        {arch.slots.map((s) => (
-                          <td key={s.name} className="mono small">
-                            {c.assignments[s.name] ? short(c.assignments[s.name]) : <span className="muted">—</span>}
-                          </td>
-                        ))}
-                        {arch.behaviors.map((b) => (
-                          <td key={b.name} className="mono small">
-                            {c.behaviors[b.name] ? short(c.behaviors[b.name]) : <span className="error-text">—</span>}
-                          </td>
-                        ))}
-                        {arch.attributes.map((a) => (
-                          <td key={a.name} className="mono small num">
-                            {formatValue(evaluation?.values[c.qualifiedName]?.[a.name])}
-                          </td>
-                        ))}
-                        {checks.map((r) => {
-                          if (!r.applies(c.qualifiedName))
-                            return (
-                              <td key={r.key} className="muted small" title="This requirement does not apply to this system (its satisfy relations name others)">
-                                n/a
-                              </td>
-                            );
-                          const v = evaluation?.verdicts[c.qualifiedName]?.[r.key];
-                          return (
-                            <td key={r.key}>
-                              {v ? <span className={`pill ${v === "holds" ? "ok" : "bad"}`}>{v === "holds" ? "✓ holds" : v === "fails" ? "✗ fails" : "? error"}</span> : <span className="muted">—</span>}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="muted small">No system instances of {arch.name} yet — fill the slots above and create one.</div>
-            )}
-            {!evaluation && configs.length > 0 && <div className="hint">Evaluate to compute {arch.attributes.map((a) => a.name).join(", ") || "the attributes"}{checks.length ? " and check the requirements" : ""} for every system instance.</div>}
-            {evaluation && evaluation.errors.length > 0 && <div className="error-box">{evaluation.errors.join("\n")}</div>}
             <ControlPanel
               projectId={projectId}
               catalog={catalog}
@@ -554,6 +560,11 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
   );
 }
 
+/** A requirement's statement: its own doc, else its def's, else its constraints. */
+function reqText(r: SpecRequirement, typeDoc: string): string {
+  return r.doc || typeDoc || r.constraints.map((c) => c.text).join("; ");
+}
+
 function VerdictDots({ verdicts }: { verdicts?: Record<string, string> }) {
   if (!verdicts) return null;
   const vs = Object.values(verdicts);
@@ -561,12 +572,3 @@ function VerdictDots({ verdicts }: { verdicts?: Record<string, string> }) {
   return <span className={`dot ${bad ? "bad" : "ok"}`} title={bad ? `${bad} of ${vs.length} requirements fail` : "all requirements hold"} />;
 }
 
-/** "1388.0000001 [SI::kg]" -> "1388 kg" */
-function formatValue(v?: string): string {
-  if (v === undefined) return "—";
-  const m = /^(-?[\d.eE+-]+)\s*(?:\[(?:SI::)?'?([^'\]]+)'?\])?$/.exec(v.trim());
-  if (!m) return v;
-  const n = Number(m[1]);
-  const num = !Number.isFinite(n) ? m[1] : Math.abs(n) >= 100 ? String(Math.round(n)) : String(Number(n.toPrecision(3)));
-  return m[2] ? `${num} ${m[2]}` : num;
-}

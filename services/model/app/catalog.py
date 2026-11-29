@@ -281,6 +281,10 @@ def build(graph: dict[str, Any], file_models: dict[str, dict[str, str]], texts: 
             params = [c["name"] for c in idx.children.get(n["id"], []) if c["kind"] == "param" and c.get("direction") == "in"]
             requirements.append({
                 **located(n), "subject": subject["name"], "subjectTypeId": subject["typeId"], "params": params,
+                # an abstract def is a type: its instances in the specification bind its attributes
+                "isAbstract": n.get("isAbstract", False),
+                # its require/assume constraints, as written: the evidence for a verdict
+                "constraints": n.get("constraints") or [],
                 # a control test (#ControlTest): its attributes say what the simulation flies
                 "isTest": idx.tagged(n["id"], TEST_TAG),
                 "attributes": {a["name"]: a["value"] for a, _ in idx.features(n["id"], ("attribute",)) if a.get("value")},
@@ -457,9 +461,11 @@ def build(graph: dict[str, Any], file_models: dict[str, dict[str, str]], texts: 
                 "behaviors": behaviors,
                 "attributes": attributes,
                 "connections": sum(1 for e in graph["edges"] if e.get("context") in idx.ancestors(n["id"])),
-                # requirement defs whose subject this architecture can be: Req(system) evaluates them
+                # concrete requirement defs whose subject this architecture can be: Req(system)
+                # evaluates them (an abstract one's attributes have no values until an instance binds them)
                 "requirements": [
-                    r["qualifiedName"] for r in requirements if r["subjectTypeId"] in idx.ancestors(n["id"]) and not r["params"]
+                    r["qualifiedName"] for r in requirements
+                    if r["subjectTypeId"] in idx.ancestors(n["id"]) and not r["params"] and not r["isAbstract"]
                 ],
                 # ... those that take mission results: Req(system, total or simulation result, ...)
                 "missionRequirements": [
