@@ -1437,6 +1437,63 @@ def _scalar(v: str | None) -> Any:
     return x[0] if isinstance(x, list) and len(x) == 1 and isinstance(x[0], (int, float, bool, str)) else x
 
 
+class AssessIn(BaseModel):
+    system: str = Field(..., description="qualified name of the system instance")
+    simulation: str | None = Field(None, description="simulation def to fly it with (default: the first mission simulation of its architecture that verifies requirements)")
+
+
+# how long each behavior is flown when a system is assessed on its own: long enough
+# that the acceleration at its start barely moves the behavior's average operating point
+ASSESS_STEP_S = 60.0
+
+
+@app.post("/projects/{project_id}/catalog/systems/assess")
+def assess_system(project_id: uuid.UUID, body: AssessIn) -> dict[str, Any]:
+    """The propulsion of a system instance without a mission: each airborne
+    behavior it performs is flown at its own steady speeds (as its behavior
+    instance sets them) and full takeoff mass, through a mission simulation
+    (the dynamic simulation), which returns the propeller and motor curves with
+    each behavior's operating point on them. Nothing is stored; the analysis
+    service logs the call under the returned run id."""
+    cat, _ = _project_catalog(project_id)
+    cfg = _find(cat["configurations"], body.system, "system instance")
+    arch = next((a for a in cat["architectures"] if a["id"] == cfg["architectureId"]), None)
+    if not arch:
+        raise HTTPException(422, f"{short_name(cfg['qualifiedName'])} has no system architecture")
+    sims = {s["qualifiedName"]: s for s in cat["simulations"]}
+    sim_q = body.simulation or next((q for q in arch["simulations"] if sims[q]["verifies"]), None)
+    if not sim_q or sim_q not in arch["simulations"]:
+        raise HTTPException(422, f"no mission simulation applies to {arch['name']}" if not body.simulation else f"{short_name(body.simulation)} does not apply to {arch['name']}")
+    sim, qn = sims[sim_q], cfg["qualifiedName"]
+    subject = re.compile(rf"(?<![\w:.]){re.escape(sim['subject'])}\b")
+    inputs_x = {i["name"]: subject.sub(qn, i["value"]) for i in sim["inputs"]}
+    feats = ("groundSpeed", "verticalSpeed", "airborne")
+    slots = [b["name"] for b in arch["behaviors"] if cfg["behaviors"].get(b["name"])]
+    got, errors = _evaluate(project_id, [*inputs_x.values(), *(f"{qn}.{b}.{f}" for b in slots for f in feats)])
+    inputs = {name: _value(got.get(e)) for name, e in inputs_x.items()}
+    missing = [name for name, v in inputs.items() if _unset(v)]
+    res: dict[str, Any] = {"system": qn, "simulation": sim_q, "toolName": sim["toolName"], "inputs": inputs, "steps": [], "errors": errors}
+    if missing:
+        return res | {"error": f"{short_name(qn)} gives no value for {', '.join(missing)}: is every slot they depend on filled?"}
+    for b in slots:
+        vals = {f: _scalar(got.get(f"{qn}.{b}.{f}")) for f in feats}
+        if vals["airborne"] is not True:
+            continue  # on the ground the propulsion does not run
+        res["steps"].append({
+            "name": b, "behavior": b, "performedBy": short_name(cfg["behaviors"][b]), "duration": ASSESS_STEP_S,
+            "groundSpeed": vals["groundSpeed"] if isinstance(vals["groundSpeed"], (int, float)) else 0.0,
+            "verticalSpeed": vals["verticalSpeed"] if isinstance(vals["verticalSpeed"], (int, float)) else 0.0,
+            "airborne": True, "releasesPayload": False,  # assessed at full takeoff mass
+        })
+    if not res["steps"]:
+        return res | {"error": f"{short_name(qn)} performs no airborne behavior"}
+    run_id = str(uuid.uuid4())
+    out = _invoke_tool(sim, {**inputs, "steps": res["steps"]}, run_id)
+    if out.get("outputs"):
+        out["outputs"] = {k: v for k, v in out["outputs"].items() if k not in ("timeline", "flownSteps")}
+    return res | out | {"runId": run_id}
+
+
 @app.post("/projects/{project_id}/catalog/missions/simulate")
 def simulate_mission(project_id: uuid.UUID, body: SimulateIn) -> dict[str, Any]:
     """Simulate one mission (or the draft) for every system instance that can fly

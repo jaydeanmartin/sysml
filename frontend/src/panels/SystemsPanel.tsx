@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { Architecture, CatalogChange, ComponentInstance, SpecRequirement, SystemConfiguration } from "../types";
 import { ControlPanel } from "./ControlPanel";
+import { SystemPerformance } from "./SystemPerformance";
 import { RequirementEvidence, type EvidenceSource } from "./RequirementEvidence";
 import { NAME_RE, errorText, short, type CatalogPanelProps } from "./catalogUtil";
 import { reqLabel, useComponentChecks } from "./componentChecks";
@@ -228,18 +229,10 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
     draft.doc !== (current.doc || "") ||
     arch!.slots.some((s) => (draft.assignments[s.name] || null) !== (current.assignments[s.name] || null)) ||
     arch!.behaviors.some((b) => (draft.behaviors[b.name] || null) !== (current.behaviors[b.name] || null));
-  // requirements of the system in the form: those Evaluate checks, then those of the missions assigned to it
+  // requirements of the system in the form: those Evaluate checks (mission requirements are in the Missions panel)
   const sysQn = draft?.replace || null;
   const sysModel = sysQn ? configs.find((c) => c.qualifiedName === sysQn)?.modelId || null : null;
   const sysChecks = checks.filter((c) => (sysQn ? c.applies(sysQn) : c.source === "architecture"));
-  const missionReqs = sysQn && catalog
-    ? catalog.missions
-        .filter((m) => m.assignedTo.includes(sysQn))
-        .flatMap((m) => {
-          const own = [...(catalog.missionTypes.find((t) => t.id === m.missionTypeId)?.requirements || []), ...m.requirements];
-          return own.map((q) => ({ mission: m.name, req: catalog.missionRequirements.find((x) => x.qualifiedName === q) })).filter((x) => x.req);
-        })
-    : [];
   const defDoc = (q: string | null) => (q && catalog?.requirements.find((x) => x.qualifiedName === q)?.doc) || "";
   // every behavior the architecture performs needs a complete behavior instance
   const unperformed = arch && draft ? arch.behaviors.filter((b) => !draft.behaviors[b.name]).map((b) => b.name) : [];
@@ -466,7 +459,7 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
                     </button>
                   </span>
                 </div>
-                {sysChecks.length + missionReqs.length > 0 ? (
+                {sysChecks.length > 0 ? (
                   <table className="table compact slots">
                     <thead>
                       <tr>
@@ -515,17 +508,6 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
                           </Fragment>
                         );
                       })}
-                      {missionReqs.map(({ mission, req }) => (
-                        <tr key={`${mission}:${req!.qualifiedName}`} title={req!.doc || undefined}>
-                          <td>
-                            <div className="strong">{req!.shortName || req!.name}</div>
-                            {req!.shortName && <div className="muted small">{req!.name}</div>}
-                            {reqText(req!, defDoc(req!.type)) && <div className="small req-text">{reqText(req!, defDoc(req!.type))}</div>}
-                          </td>
-                          <td className="small muted">mission {mission}</td>
-                          <td className="muted small">checked in Missions</td>
-                        </tr>
-                      ))}
                     </tbody>
                   </table>
                 ) : (
@@ -543,6 +525,7 @@ export function SystemsPanel({ projectId, catalog, loading, error, dirty, ensure
               </div>
             )}
 
+            {draft && <SystemPerformance projectId={projectId} system={sysQn} changed={changed} ensureSaved={ensureSaved} refreshKey={catalog} />}
             <ControlPanel
               projectId={projectId}
               catalog={catalog}

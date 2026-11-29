@@ -14,6 +14,7 @@ import type {
   StoredResult,
   MissionRequest,
   SimulationRequest,
+  SystemAssessment,
   SimulationResult,
   StepRequest,
   ModelTemplate,
@@ -106,6 +107,9 @@ export const api = {
     call<TuneResult>(`${M}/projects/${projectId}/catalog/configurations/tune`, { method: "POST", json: { system, simulation } }),
   simulateMission: (projectId: string, req: SimulationRequest) =>
     call<SimulationResult>(`${M}/projects/${projectId}/catalog/missions/simulate`, { method: "POST", json: req }),
+  /** the propulsion of a system instance on its own: curves and each behavior's operating point */
+  assessSystem: (projectId: string, system: string) =>
+    call<SystemAssessment>(`${M}/projects/${projectId}/catalog/systems/assess`, { method: "POST", json: { system } }),
   assignMission: (projectId: string, mission: string, systems: string[]) =>
     call<CatalogChange>(`${M}/projects/${projectId}/catalog/missions/assignments`, { method: "POST", json: { mission, systems } }),
   /** fly the missions of a type (or just ``mission``; "" for only the draft) with every system instance (or just ``systems``) */

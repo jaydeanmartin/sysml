@@ -13,11 +13,9 @@ interface Props {
 }
 
 /** What the dynamic simulation adds to the mission summary: energy and power of
- *  each behavior, electrical power over time, and the propeller and motor
- *  performance curves with each behavior's operating point on them. */
+ *  each behavior and electrical power over time. (The propeller and motor
+ *  curves are in the Systems panel, from a system assessment.) */
 export function DynamicsDetails({ runs, color, focus, setFocus }: Props) {
-  const [sel, setSel] = useState<string | null>(null);
-  const run = runs.find(([qn]) => qn === sel) || runs[0];
   // behaviors in the order the mission first performs them
   const behaviors = useMemo(() => [...new Set(runs.flatMap(([, r]) => r.outputs.flownSteps.map((s) => s.behavior)))], [runs]);
 
@@ -80,22 +78,6 @@ export function DynamicsDetails({ runs, color, focus, setFocus }: Props) {
       <div className="section-title">Electrical power over time</div>
       <PowerChart runs={runs} color={color} focus={focus} setFocus={setFocus} />
 
-      <div className="section-title row-between">
-        <span>Propeller and motor performance</span>
-        {runs.length > 1 && (
-          <label className="inline-label">
-            <span>for</span>
-            <select value={run[0]} onChange={(e) => setSel(e.target.value)}>
-              {runs.map(([qn]) => (
-                <option key={qn} value={qn}>
-                  {short(qn)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      <ComponentCurves run={run} />
     </>
   );
 }
@@ -199,11 +181,13 @@ export interface Point {
   detail: string[];
 }
 
+/** What the propulsion curves are drawn from: a dynamic simulation's outputs. */
+export type PropulsionOutputs = Pick<DynamicsOutputs, "behaviors" | "propellerCurves" | "motorCurves" | "reference">;
+
 /** The propeller's coefficients against advance ratio and the motor's
- *  characteristics against current, with every behavior's operating point. */
-function ComponentCurves({ run }: { run: Run }) {
-  const [, r] = run;
-  const o = r.outputs;
+ *  characteristics against current, with every behavior's operating point.
+ *  ``pointsNote`` says what the points are. */
+export function PropulsionCurves({ outputs: o, pointsNote }: { outputs: PropulsionOutputs; pointsNote: string }) {
   const ops = o.behaviors.filter((b): b is typeof b & { operatingPoint: OperatingPoint } => !!b.operatingPoint);
   const detail = (b: (typeof ops)[number]) => {
     const p = b.operatingPoint;
@@ -223,7 +207,7 @@ function ComponentCurves({ run }: { run: Run }) {
   return (
     <>
       <div className="hint small">
-        Propeller {inches.toFixed(0)} in, against the advance ratio J = V / (n D), where V is the airspeed along the rotor axis. The coefficients do not depend on rotor speed, so every operating point lies on its curve. Hover is J = 0, where efficiency J·CT/CP is zero by definition and thrust/power is what counts. Points are each behavior's time-averaged operating point while airborne. Hover rotor speed at takeoff mass: {o.reference.hoverRpm.toFixed(0)} rpm.
+        Propeller {inches.toFixed(0)} in, against the advance ratio J = V / (n D), where V is the airspeed along the rotor axis. The coefficients do not depend on rotor speed, so every operating point lies on its curve. Hover is J = 0, where efficiency J·CT/CP is zero by definition and thrust/power is what counts. {pointsNote} Hover rotor speed at takeoff mass: {o.reference.hoverRpm.toFixed(0)} rpm.
       </div>
       <div className="multiples">
         <MiniChart title="Torque coefficient" unit="CQ = CP / 2π" xLabel="advance ratio J" curve={pc.map((p) => ({ x: p.J, y: p.CQ }))} points={pts((p) => p.J, (p) => p.CQ)} fmtY={(v) => v.toFixed(4)} fmtX={(v) => v.toFixed(2)} />

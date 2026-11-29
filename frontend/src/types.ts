@@ -626,6 +626,21 @@ export interface DynamicsOutputs extends Omit<SimulationOutputs, "flownSteps" | 
   timeline: { t: number; soc: number; power: number; speed: number; altitude: number; rpm: number; throttle: number; step: string | null }[];
 }
 
+/** a system instance assessed without a mission: each airborne behavior flown
+ *  steadily at full takeoff mass through the dynamic simulation */
+export interface SystemAssessment {
+  system: string;
+  simulation: string;
+  toolName: string;
+  inputs: Record<string, number | boolean | string | null>;
+  /** the behaviors flown: slot name, behavior instance, speeds */
+  steps: { name: string; behavior: string; performedBy: string; duration: number; groundSpeed: number; verticalSpeed: number }[];
+  outputs?: Omit<DynamicsOutputs, "timeline" | "flownSteps">;
+  error?: string;
+  errors: string[];
+  runId?: string;
+}
+
 export function isDynamics(o: SimulationOutputs | DynamicsOutputs | undefined): o is DynamicsOutputs {
   return !!o && Array.isArray((o as DynamicsOutputs).behaviors);
 }
