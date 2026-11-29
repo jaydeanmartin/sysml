@@ -722,6 +722,8 @@ class MissionIn(BaseModel):
 class MissionCheckIn(BaseModel):
     missionType: str
     draft: list[StepIn] | None = Field(None, description="steps of an unsaved mission to check as well (key 'draft')")
+    mission: str | None = Field(None, description="only this saved mission (\"\": none, only the draft); default: every mission of the type")
+    systems: list[str] | None = Field(None, description="only these system instances (default: every one that performs behaviors)")
 
 
 def _project_heads(project_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -1382,7 +1384,7 @@ def evaluate_missions(project_id: uuid.UUID, body: MissionCheckIn) -> dict[str, 
     verified; the simulation summary leaves out its timeline and steps."""
     cat, _ = _project_catalog(project_id)
     mtype = _find(cat["missionTypes"], body.missionType, "mission type")
-    out, errors, run_id = _run_missions(project_id, cat, mtype, body.draft)
+    out, errors, run_id = _run_missions(project_id, cat, mtype, body.draft, only=body.mission, systems=body.systems)
     for per_cfg in out.values():
         for res in per_cfg.values():
             for sim in res["simulations"].values():

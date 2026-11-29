@@ -49,14 +49,15 @@ package DroneMissions {
     // ---------------------------------------------------------- mission simulation
     // An external analysis (the mission simulator service, registered as
     // missionSimulator) flies a mission step by step: battery energy drawn,
-    // percent of the pack, mission time, state of charge. It is a verification
-    // case: its objective names the requirements it verifies, and its out
-    // parameters the results they are checked with (by name).
-    // The Missions tab calls it for every system instance it applies to: each
-    // in parameter is evaluated with the system instance as subject, and the
-    // flown steps are added as the input "steps".
+    // percent of the pack, mission time, state of charge. Its power is hover
+    // power times each behavior's powerFactor, so it needs no propeller or
+    // motor data: a quick estimate for early design. It verifies nothing; the
+    // dynamic simulation below verifies the energy and time requirements.
+    // The Missions tab runs it on request: each in parameter is evaluated with
+    // the system instance as subject, and the flown steps are added as the
+    // input "steps".
     verification def MissionSimulation {
-        doc /* Time-stepped simulation: power follows the mass (lighter after the parcel is released), with battery losses at high power. */
+        doc /* Quick estimate (verifies nothing): power is hover power times each behavior's power factor, following the mass (lighter after the parcel is released), with battery losses at high power. */
         metadata ToolExecution { toolName = "missionSimulator"; uri = "analysis://missionSimulator"; }
         subject drone : DeliveryDrone;
         in hoverPower : Real = drone.hoverPower;                            // W at takeoff mass
@@ -68,10 +69,6 @@ package DroneMissions {
         out energyPercent : Real;                                           // % of the battery's energy used
         out missionTime : Real;                                             // s
         out endStateOfCharge : Real;                                        // %
-        objective {
-            verify requirement energy : MissionEnergy;
-            verify requirement time : MissionTime;
-        }
     }
 
     // ---------------------------------------------------------- dynamic simulation
@@ -80,7 +77,9 @@ package DroneMissions {
     // propeller's thrust and power curves against the advance ratio, the
     // motor's torque, speed and efficiency, and the battery's voltage sag.
     // It reports the energy and power of every behavior, and verifies the
-    // requirements that need those dynamics. Still air, constant air density.
+    // mission's energy, time, peak power and throttle requirements. Still air,
+    // constant air density. Its objective names the requirements it verifies,
+    // and its out parameters the results they are checked with (by name).
     verification def DynamicSimulation {
         doc /* Propulsion dynamics: propeller CT, CP against advance ratio, brushless motor model, drag, acceleration transients and battery sag. */
         metadata ToolExecution { toolName = "dynamicsSimulator"; uri = "analysis://dynamicsSimulator"; }
@@ -106,9 +105,12 @@ package DroneMissions {
         in airDensity : Real = 1.225;                                       // kg/m³, constant
         in reserve : Real = 0.2;
         out energyPercent : Real;                                           // % of the battery's energy used
+        out missionTime : Real;                                             // s
         out peakPower : Real;                                               // W
         out maxThrottle : Real;
         objective {
+            verify requirement energy : MissionEnergy;
+            verify requirement time : MissionTime;
             verify requirement peak : MissionPeakPower;
             verify requirement headroom : ThrottleHeadroom;
         }

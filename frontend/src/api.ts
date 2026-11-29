@@ -108,8 +108,9 @@ export const api = {
     call<SimulationResult>(`${M}/projects/${projectId}/catalog/missions/simulate`, { method: "POST", json: req }),
   assignMission: (projectId: string, mission: string, systems: string[]) =>
     call<CatalogChange>(`${M}/projects/${projectId}/catalog/missions/assignments`, { method: "POST", json: { mission, systems } }),
-  evaluateMissions: (projectId: string, missionType: string, draft: StepRequest[] | null) =>
-    call<MissionEvaluation>(`${M}/projects/${projectId}/catalog/missions/evaluate`, { method: "POST", json: { missionType, draft } }),
+  /** fly the missions of a type (or just ``mission``; "" for only the draft) with every system instance (or just ``systems``) */
+  evaluateMissions: (projectId: string, missionType: string, draft: StepRequest[] | null, only: { mission?: string; systems?: string[] } = {}) =>
+    call<MissionEvaluation>(`${M}/projects/${projectId}/catalog/missions/evaluate`, { method: "POST", json: { missionType, draft, ...only } }),
   analyzeComponent: (projectId: string, instance: string, analysis?: string | null) =>
     call<ComponentAnalysisResult>(`${M}/projects/${projectId}/catalog/components/analyze`, { method: "POST", json: { instance, analysis } }),
   deleteCatalogElement: (projectId: string, qualifiedName: string) =>

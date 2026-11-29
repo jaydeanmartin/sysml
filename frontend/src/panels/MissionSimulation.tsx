@@ -25,6 +25,8 @@ interface Props {
   label: string;
   /** every system instance of the project, in catalog order (fixes each one's color) */
   systems: SystemConfiguration[];
+  /** qualified names of the system instances to fly it with (the panel passes the one tested) */
+  fly: string[];
   /** the project's simulation defs (mission simulator, dynamic simulator...) */
   simulations: MissionSimulationDef[];
   ensureSaved(): Promise<boolean>;
@@ -34,26 +36,29 @@ interface Props {
 }
 
 /** Runs the mission simulation (an external analysis, through the model service)
- *  for every system instance that can fly the mission and shows battery energy,
+ *  for the system instances given in ``fly`` and shows battery energy,
  *  percent of the pack, mission time and the state of charge over time. */
-export function MissionSimulation({ projectId, missionType, mission, draft, label, systems, simulations, ensureSaved, refreshKey, disabled }: Props) {
-  const [simQn, setSimQn] = useState<string | null>(simulations[0]?.qualifiedName ?? null);
-  const simDef = simulations.find((s) => s.qualifiedName === simQn) || simulations[0];
+export function MissionSimulation({ projectId, missionType, mission, draft, label, systems, fly, simulations, ensureSaved, refreshKey, disabled }: Props) {
+  // by default the one that verifies requirements (a quick estimate may verify none)
+  const preferred = simulations.find((s) => s.verifies.length) || simulations[0];
+  const [simQn, setSimQn] = useState<string | null>(preferred?.qualifiedName ?? null);
+  const simDef = simulations.find((s) => s.qualifiedName === simQn) || preferred;
   const [res, setRes] = useState<SimulationResult | null>(null);
   const [forKey, setForKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
-  const key = `${simDef?.qualifiedName}|${mission || `draft:${JSON.stringify(draft)}`}`;
+  const key = `${simDef?.qualifiedName}|${mission || `draft:${JSON.stringify(draft)}`}|${fly.join(",")}`;
+  const flyNames = fly.map(short).join(", ");
   const series = useTheme().theme === "dark" ? SERIES_DARK : SERIES;
   const color = (qn: string) => series[Math.max(0, systems.findIndex((s) => s.qualifiedName === qn)) % series.length];
 
   const run = async () => {
-    if (!(await ensureSaved())) return;
+    if (!fly.length || !(await ensureSaved())) return;
     setBusy(true);
     setError(null);
     try {
-      setRes(await api.simulateMission(projectId, { missionType, simulation: simDef?.qualifiedName ?? null, mission, draft: mission ? null : draft, systems: null }));
+      setRes(await api.simulateMission(projectId, { missionType, simulation: simDef?.qualifiedName ?? null, mission, draft: mission ? null : draft, systems: fly }));
       setForKey(key);
     } catch (e) {
       setError(errorText(e));
@@ -97,7 +102,7 @@ export function MissionSimulation({ projectId, missionType, mission, draft, labe
         </span>
         <span className="row-end">
           {current && <span className="muted small">run {current.runId.slice(0, 8)} · logged by the analysis service</span>}
-          <button className="primary" disabled={busy || disabled || !simDef} onClick={run} title={`Fly the mission with every system instance in ${simDef?.name} (external analysis ${simDef?.toolName})`}>
+          <button className="primary" disabled={busy || disabled || !simDef || !fly.length} onClick={run} title={fly.length ? `Fly the mission with ${flyNames} in ${simDef?.name} (external analysis ${simDef?.toolName})` : "Pick a system instance to test with"}>
             {busy ? "Simulating…" : `▶ Simulate ${label}`}
           </button>
         </span>
@@ -106,7 +111,7 @@ export function MissionSimulation({ projectId, missionType, mission, draft, labe
       {!current && !error && (
         <div className="hint">
           {simDef?.doc ? `${simDef.name}: ${simDef.doc} ` : ""}
-          Simulates the mission step by step for every system instance, with each one's own behaviors: battery energy drawn, its share of the pack, the mission time and the state of charge over time
+          Simulates the mission step by step for {flyNames || "the system instance tested"}, with its own behaviors: battery energy drawn, its share of the pack, the mission time and the state of charge over time
           {simDef?.toolName === "dynamicsSimulator" ? ", plus the energy and power of every behavior and where the propellers and motors operate on their performance curves." : "."}
         </div>
       )}

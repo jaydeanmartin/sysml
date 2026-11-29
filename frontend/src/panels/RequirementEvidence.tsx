@@ -17,6 +17,8 @@ interface Props {
   system: string;
   source: EvidenceSource;
   verdict?: "holds" | "fails" | "error";
+  /** where values it was given come from, e.g. "energyPercent from MissionSimulation" */
+  note?: string;
 }
 
 interface Term {
@@ -62,7 +64,7 @@ function splitComparison(e: string): [string, string, string] | null {
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Evaluate the requirement's constraints piece by piece for one system instance. */
-export function RequirementEvidence({ modelId, system, source, verdict }: Props) {
+export function RequirementEvidence({ modelId, system, source, verdict, note }: Props) {
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,7 +123,9 @@ export function RequirementEvidence({ modelId, system, source, verdict }: Props)
     return () => {
       live = false;
     };
-  }, [modelId, system, source]);
+    // keyed by content: callers may build the source anew on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelId, system, JSON.stringify(source)]);
 
   if (!source.constraints.length) return <div className="evidence muted small">This requirement has no constraint to evaluate; only its verdict is known.</div>;
 
@@ -131,6 +135,7 @@ export function RequirementEvidence({ modelId, system, source, verdict }: Props)
         Evidence for <span className="mono strong">{short(system)}</span>
         {verdict && <span className={`pill ${verdict === "holds" ? "ok" : "bad"}`}>{verdict === "holds" ? "✓ holds" : verdict === "fails" ? "✗ fails" : "? error"}</span>}
       </div>
+      {note && <div className="small muted">{note}</div>}
       {source.parameters.length > 0 && (
         <div className="small">
           <span className="muted">Given </span>

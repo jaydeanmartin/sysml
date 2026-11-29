@@ -670,3 +670,5 @@ button.brand:hover:not(:disabled), button.brand.on { background: var(--accent-so
 .evidence-cmp { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .evidence-terms { width: auto; }
 .evidence-terms td { padding-right: 16px; }
+.sim-evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.sim-evidence .evidence-cell { display: inline-flex; align-items: center; gap: 4px; }
