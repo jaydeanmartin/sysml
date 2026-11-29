@@ -1254,7 +1254,7 @@ def _run_missions(
     def call(item: tuple[tuple[str, str, str], dict[str, Any]]) -> tuple[tuple[str, str, str], dict[str, Any]]:
         k, p = item
         sim = p["sim"]
-        inputs: dict[str, Any] = {name: _value(got.get(expr)) for name, expr in p["inputs"].items()}
+        inputs: dict[str, Any] = {name: _scalar(got.get(expr)) for name, expr in p["inputs"].items()}
         res: dict[str, Any] = {"simulation": sim["qualifiedName"], "toolName": sim["toolName"], "toolVersion": versions.get(sim["toolName"]), "inputs": inputs}
         missing = [name for name, v in inputs.items() if _unset(v)]
         if missing:
@@ -1470,7 +1470,7 @@ def assess_system(project_id: uuid.UUID, body: AssessIn) -> dict[str, Any]:
     feats = ("groundSpeed", "verticalSpeed", "airborne")
     slots = [b["name"] for b in arch["behaviors"] if cfg["behaviors"].get(b["name"])]
     got, errors = _evaluate(project_id, [*inputs_x.values(), *(f"{qn}.{b}.{f}" for b in slots for f in feats)])
-    inputs = {name: _value(got.get(e)) for name, e in inputs_x.items()}
+    inputs = {name: _scalar(got.get(e)) for name, e in inputs_x.items()}
     missing = [name for name, v in inputs.items() if _unset(v)]
     res: dict[str, Any] = {"system": qn, "simulation": sim_q, "toolName": sim["toolName"], "inputs": inputs, "steps": [], "errors": errors}
     if missing:
@@ -1780,13 +1780,13 @@ def _run_system(
     def call(item: tuple[tuple[str, str], dict[str, Any]]) -> tuple[tuple[str, str], dict[str, Any]]:
         (cfg_qn, sim_q), p = item
         sim = p["sim"]
-        inputs = {name: _value(got.get(expr)) for name, expr in p["inputs"].items()}
+        inputs = {name: _scalar(got.get(expr)) for name, expr in p["inputs"].items()}
         res: dict[str, Any] = {"simulation": sim_q, "toolName": sim["toolName"], "toolVersion": versions.get(sim["toolName"]), "inputs": inputs}
         missing = [name for name, v in inputs.items() if _unset(v)]
         if missing:
             return (cfg_qn, sim_q), res | {"error": f"{short_name(cfg_qn)} gives no value for {', '.join(missing)}: is every slot they depend on filled?"}
         tests = [
-            {"requirement": rq, "name": short_name(rq), **{k: _value(got.get(e)) for k, e in attrs.items()}}
+            {"requirement": rq, "name": short_name(rq), **{k: _scalar(got.get(e)) for k, e in attrs.items()}}
             for rq, attrs in p["tests"].items()
         ]
         for t in tests:  # a SysML string evaluates with its quotes

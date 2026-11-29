@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Architecture, Catalog, CatalogChange, ControlOutputs, ControlScenario, EvidenceRecord, Located, SystemRun, SystemSimulationResult, TuneResult } from "../types";
-import { NAME_RE, errorText, short } from "./catalogUtil";
+import { errorText, short } from "./catalogUtil";
 import { MiniChart } from "./DynamicsResults";
 
 /** units of the FlightController gains, for the tuning table */
@@ -33,21 +33,23 @@ const gainText = (v: number) => {
   return s.includes("e") ? v.toFixed(8).replace(/0+$/, "") : s;
 };
 
-/** Controllability of the architecture's system instances: the control
- *  simulation (a mixer and cascaded PID loops down to each ESC, flown in a 6-DOF
- *  model) verifies the control requirements; the tuning analysis proposes the
- *  flight controller's gains from open-loop tests. */
+/** Controllability of the selected system instance, in one action: the tuning
+ *  analysis identifies its dynamics from open-loop tests and proposes the flight
+ *  controller's gains, which are saved to its controller; the control simulation
+ *  (a mixer and cascaded PID loops down to each ESC, flown in a 6-DOF model)
+ *  then flies the closed-loop manoeuvres with them and verifies the control
+ *  requirements. */
 export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ensureSaved, onChange, onOpen }: Props) {
   const sims = useMemo(() => new Map(catalog.simulations.map((s) => [s.qualifiedName, s])), [catalog]);
   const verifyDefs = arch.systemSimulations.filter((q) => sims.get(q)?.kind === "verification def");
   const tuneDefs = arch.systemSimulations.filter((q) => sims.get(q)?.kind === "analysis def");
   const configs = catalog.configurations.filter((c) => c.architectureId === arch.id);
   const [res, setRes] = useState<SystemSimulationResult | null>(null);
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tune, setTune] = useState<TuneResult | null>(null);
-  const [tuning, setTuning] = useState(false);
-  const [fcName, setFcName] = useState("");
+  // the step running: open-loop tuning, saving the gains, closed-loop simulation
+  const [step, setStep] = useState<"tuning" | "saving" | "simulating" | null>(null);
+  const pipeline = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<EvidenceRecord[]>([]);
@@ -64,21 +66,21 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
   const docs = Object.fromEntries(instances.map((r) => [r.qualifiedName, `${r.shortName ? `${r.shortName} ` : ""}${r.doc || ""}`]));
   const isTest = (q: string) => !!byQn.get(q)?.isTest;
 
-  const simulate = async () => {
-    if (!(await ensureSaved())) return;
-    setRunning(true);
-    setError(null);
+  /** Closed loop: fly the control tests with the system's controller and check the control requirements. */
+  const simulate = async (qn: string) => {
+    setStep("simulating");
     try {
-      setRes(await api.simulateSystems(projectId, { architecture: arch.qualifiedName }));
+      setRes(await api.simulateSystems(projectId, { systems: [qn] }));
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setRunning(false);
+      setStep(null);
     }
   };
   // results follow the model: re-run after every save while some are on screen
   useEffect(() => {
-    if (res) simulate();
+    const shown = res ? Object.keys(res.systems)[0] : null;
+    if (shown && !pipeline.current && configs.some((c) => c.qualifiedName === shown)) simulate(shown);
     api.evidence(projectId).then(setEvidence).catch(() => setEvidence([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog]);
@@ -87,55 +89,70 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
     setTune(null);
   }, [arch.id]);
 
-  const runTune = async () => {
+  /** Tune, save the gains to the system's controller, then simulate the closed loop with them. */
+  const tuneAndSimulate = async () => {
     if (!sel || !(await ensureSaved())) return;
-    setTuning(true);
+    pipeline.current = true;
     setError(null);
     setNote(null);
+    setRes(null);
     try {
+      setStep("tuning");
       const t = await api.tuneSystem(projectId, sel.qualifiedName);
       setTune(t);
-      const cur = t.current?.qualifiedName;
-      setFcName(cur ? short(cur) : `fc${sel.name[0].toUpperCase()}${sel.name.slice(1)}`);
+      if (!t.result.outputs) return setError(`Tuning failed: ${t.result.error || "no result"}`);
+      if (!t.slot || !t.component) return setError(`No slot of ${sel.name} takes the gains: add a part typed by a component with these attributes (e.g. FlightController).`);
+      setStep("saving");
+      const saved = await saveGains(t);
+      if (saved === null) return; // the save was refused; onChange reported why
+      await simulate(sel.qualifiedName);
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setTuning(false);
+      pipeline.current = false;
+      setStep(null);
     }
   };
 
-  /** the proposed gains as a FlightController instance, assigned to the system's slot */
-  const saveGains = async () => {
-    if (!tune || !sel || !tune.slot || !tune.component) return;
-    setBusy(true);
-    try {
-      const existing = catalog.instances.find((i) => i.component === tune.component && i.name === fcName);
-      const inst = await onChange(() =>
-        api.saveInstance(projectId, {
-          component: tune.component!,
-          name: fcName,
-          doc: `Tuned for ${sel.name} (result ${tune.result.resultId?.slice(0, 8)})`,
-          values: Object.fromEntries(Object.entries(tune.proposals).map(([k, v]) => [k, gainText(v)])),
-          replace: existing?.qualifiedName ?? null,
+  /** The tuned gains as the system's FlightController instance: its current one when no
+   *  other system uses it, else a new one named after the system. Nothing is written when
+   *  the gains are those it already has. Returns the instance, or null if a save failed. */
+  const saveGains = async (t: TuneResult): Promise<string | null> => {
+    if (!sel || !t.slot || !t.component) return null;
+    const values = Object.fromEntries(Object.entries(t.proposals).map(([k, v]) => [k, gainText(v)]));
+    const cur = t.current?.qualifiedName || null;
+    const shared = !!cur && catalog.configurations.some((c) => c.qualifiedName !== sel.qualifiedName && c.assignments[t.slot!] === cur);
+    if (cur && !shared && Object.entries(values).every(([k, v]) => t.current?.values[k] === v)) {
+      setNote(`${short(cur)} already has the tuned gains.`);
+      return cur;
+    }
+    const name = cur && !shared ? short(cur) : `fc${sel.name[0].toUpperCase()}${sel.name.slice(1)}`;
+    const existing = catalog.instances.find((i) => i.component === t.component && i.name === name);
+    const inst = await onChange(() =>
+      api.saveInstance(projectId, {
+        component: t.component!,
+        name,
+        doc: `Tuned for ${sel.name} (result ${t.result.resultId?.slice(0, 8)})`,
+        values,
+        replace: existing?.qualifiedName ?? null,
+      })
+    );
+    if (!inst) return null;
+    if (sel.assignments[t.slot] !== inst.qualifiedName) {
+      const cfg = await onChange(() =>
+        api.saveConfiguration(projectId, {
+          architecture: arch.qualifiedName,
+          name: sel.name,
+          doc: sel.doc || "",
+          assignments: { ...sel.assignments, [t.slot!]: inst.qualifiedName },
+          behaviors: sel.behaviors,
+          replace: sel.qualifiedName,
         })
       );
-      if (!inst) return;
-      if (sel.assignments[tune.slot] !== inst.qualifiedName) {
-        await onChange(() =>
-          api.saveConfiguration(projectId, {
-            architecture: arch.qualifiedName,
-            name: sel.name,
-            doc: sel.doc || "",
-            assignments: { ...sel.assignments, [tune.slot!]: inst.qualifiedName },
-            behaviors: sel.behaviors,
-            replace: sel.qualifiedName,
-          })
-        );
-      }
-      setNote(`${existing ? "Updated" : "Created"} ${inst.qualifiedName} and assigned it to ${sel.name}.${tune.slot}.`);
-    } finally {
-      setBusy(false);
+      if (!cfg) return null;
     }
+    setNote(`${existing ? "Updated" : "Created"} ${short(inst.qualifiedName)} with the tuned gains${sel.assignments[t.slot] !== inst.qualifiedName ? ` and assigned it to ${sel.name}.${t.slot}` : ""}.`);
+    return inst.qualifiedName;
   };
 
   const record = async (resultId: string) => {
@@ -160,14 +177,17 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
           Controllability <span className="muted small">· mixer, cascaded PID loops to each ESC, 6-DOF with rotor dynamics</span>
         </span>
         <span className="row-end">
-          {verifyDefs.length > 0 && (
-            <button disabled={running || !configs.length} onClick={simulate} title="Fly each system's behaviors closed-loop with its flight controller and check the control requirements">
-              {running ? "Simulating…" : "▶ Simulate controllability"}
-            </button>
-          )}
-          {tuneDefs.length > 0 && (
-            <button disabled={tuning || !sel} onClick={runTune} title={sel ? `Identify ${sel.name}'s dynamics from open-loop tests and propose gains` : "Select a system instance first"}>
-              {tuning ? "Tuning…" : `Tune controller${sel ? ` for ${sel.name}` : ""}`}
+          {(verifyDefs.length > 0 || tuneDefs.length > 0) && (
+            <button
+              disabled={!!step || !sel}
+              onClick={tuneAndSimulate}
+              title={
+                sel
+                  ? `For ${sel.name}: identify its dynamics from open-loop tests and tune the flight controller, save the gains to its ${controllerSlot || "controller"}, then fly the control tests closed-loop and check the control requirements`
+                  : "Select a system instance first"
+              }
+            >
+              {step === "tuning" ? "Tuning (open loop)…" : step === "saving" ? "Saving the gains…" : step === "simulating" ? "Simulating (closed loop)…" : `▶ Tune & simulate controllability${sel ? ` for ${sel.name}` : ""}`}
             </button>
           )}
         </span>
@@ -176,10 +196,14 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
       {note && <div className="hint">{note}</div>}
       {!res && !tune && (
         <div className="hint">
-          Simulate to fly the control tests and check {reqs.map(short).join(", ") || "the control requirements"} for every system instance; each needs a {controllerSlot ? <code>{controllerSlot}</code> : "controller"} with gains. The tests are instances, in the specification, of requirement types tagged #ControlTest that ControlSimulation verifies, each setting its limits: add or change instances to fly other manoeuvres, or give one system its own with a satisfy relation. Select a system and tune its controller to propose gains.
+          In order: open-loop tests identify the system&apos;s rotor and body dynamics and tune its flight controller; the gains are saved to its {controllerSlot ? <code>{controllerSlot}</code> : "controller"} (its own instance, so other systems keep theirs); then the control tests are flown closed-loop with them and {reqs.map(short).join(", ") || "the control requirements"} are checked. The tests are instances, in the specification, of requirement types tagged #ControlTest that ControlSimulation verifies, each setting its limits: add or change instances to fly other manoeuvres, or give one system its own with a satisfy relation.
         </div>
       )}
 
+      {tune && sel && tune.system === sel.qualifiedName && (
+        <Tuning tune={tune} />
+      )}
+      {res && <div className="section-title">2 · Closed loop: control requirements</div>}
       {res && (
         <div className="table-scroll">
           <table className="table compact">
@@ -201,7 +225,7 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
               </tr>
             </thead>
             <tbody>
-              {configs.map((c) => {
+              {configs.filter((c) => res.systems[c.qualifiedName]).map((c) => {
                 const r = runOf(c.qualifiedName);
                 const o = r?.outputs;
                 const ev = evidence.find((e) => e.values.mission === "system" && e.system === c.qualifiedName && e.simulation === verifyDefs[0]);
@@ -272,9 +296,6 @@ export function ControlPanel({ projectId, catalog, arch, selected, onSelect, ens
         </>
       )}
 
-      {tune && sel && tune.system === sel.qualifiedName && (
-        <Tuning tune={tune} name={fcName} setName={setFcName} busy={busy} onSave={saveGains} />
-      )}
     </div>
   );
 }
@@ -400,8 +421,8 @@ function LoopDetails({ o }: { o: ControlOutputs }) {
   );
 }
 
-/** Open-loop tests with the fitted models, the proposed gains, and saving them. */
-function Tuning({ tune, name, setName, busy, onSave }: { tune: TuneResult; name: string; setName(v: string): void; busy: boolean; onSave(): void }) {
+/** Open-loop tests with the fitted models and the tuned gains (saved to the controller before the closed-loop check). */
+function Tuning({ tune }: { tune: TuneResult }) {
   const r = tune.result;
   const o = r.outputs;
   if (!o) return <div className="error-box">Tuning failed: {r.error}</div>;
@@ -411,7 +432,7 @@ function Tuning({ tune, name, setName, busy, onSave }: { tune: TuneResult; name:
   return (
     <div className="form-card">
       <div className="row-between">
-        <span className="strong">Controller tuning for {short(tune.system)}</span>
+        <span className="section-title">1 · Open loop: controller tuning for {short(tune.system)}</span>
         {r.resultId && (
           <a className="small" href={api.resultUrl(r.resultId)} target="_blank" rel="noreferrer">
             data ↗
@@ -428,15 +449,15 @@ function Tuning({ tune, name, setName, busy, onSave }: { tune: TuneResult; name:
         <MiniChart title="Roll torque step" unit="rad/s" xLabel="time (s)" curve={test(id.roll.test, "measured")} reference={test(id.roll.test, "model")} names={["measured", "model"]} points={[]} fmtX={(v) => v.toFixed(2)} fmtY={(v) => fmt(v)} />
         <MiniChart title="Yaw torque step" unit="rad/s" xLabel="time (s)" curve={test(id.yaw.test, "measured")} reference={test(id.yaw.test, "model")} names={["measured", "model"]} points={[]} fmtX={(v) => v.toFixed(2)} fmtY={(v) => fmt(v)} />
       </div>
-      <div className="lib-cols">
+      <div>
         <div>
-          <div className="section-title">Proposed gains</div>
+          <div className="section-title">Tuned gains</div>
           <table className="table compact">
             <thead>
               <tr>
                 <th>Gain</th>
-                <th className="num">Proposed</th>
-                <th className="num">Current</th>
+                <th className="num">Tuned</th>
+                <th className="num">Before</th>
                 <th>Unit</th>
               </tr>
             </thead>
@@ -452,24 +473,7 @@ function Tuning({ tune, name, setName, busy, onSave }: { tune: TuneResult; name:
             </tbody>
           </table>
         </div>
-        <div>
-          <div className="section-title">With these gains</div>
-          <Scenarios o={o} />
-        </div>
       </div>
-      {tune.slot && tune.component ? (
-        <div className="row-end">
-          <label className="inline small">
-            Save as {short(tune.component)}
-            <input className={`mono${NAME_RE.test(name) ? "" : " invalid"}`} value={name} onChange={(e) => setName(e.target.value)} style={{ width: 180 }} />
-          </label>
-          <button className="primary" disabled={busy || !NAME_RE.test(name)} onClick={onSave} title={`Create (or update) the instance and assign it to ${short(tune.system)}.${tune.slot}`}>
-            {busy ? "Saving…" : `Save & assign to ${tune.slot}`}
-          </button>
-        </div>
-      ) : (
-        <div className="hint">No slot of {short(tune.system)} takes these gains: add a part typed by a component with these attributes (e.g. FlightController).</div>
-      )}
     </div>
   );
 }

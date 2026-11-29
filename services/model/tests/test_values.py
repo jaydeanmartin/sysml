@@ -19,3 +19,10 @@ def test_a_behavior_parameter_is_one_number():
     assert main._scalar("20.0") == 20.0
     assert main._scalar("false") is False
     assert main._scalar("[0.15,0.25]") == [0.15, 0.25]  # a real sequence is kept
+
+
+def test_a_control_test_step_from_a_behavior_parameter_is_one_number():
+    # `attribute step : Real default = drone.cruise.speed;` evaluates to the cruise profile's `in` speed
+    assert main._scalar("[12]") == 12
+    assert main._scalar("-2.0") == -2.0
+    assert main._scalar('"climbRate"') == "climbRate"
