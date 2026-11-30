@@ -75,6 +75,10 @@ def test_on_the_ground_only_the_avionics_draw_power_and_a_release_lightens_the_d
     # per behavior: both hovers sum into one entry
     assert [b["behavior"] for b in r["behaviors"]] == ["Hover", "GroundRelease"]
     assert r["behaviors"][0]["energy"] == pytest.approx(first["energy"] + second["energy"])
+    # at full mass (the payload kept) the second hover costs what the first did
+    kept = simulate(inputs([{**s, "releasesPayload": False} for s in steps]))
+    assert r["fullMassEnergyPercent"] == pytest.approx(kept["energyPercent"]) and r["fullMassEnergyPercent"] > r["energyPercent"]
+    assert kept["fullMassEnergyPercent"] == kept["energyPercent"]  # nothing released: the same figure
 
 
 def test_propeller_and_motor_curves():

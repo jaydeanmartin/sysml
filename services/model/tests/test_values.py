@@ -12,7 +12,7 @@ def test_sequences_stay_lists():
 
 
 def test_a_behavior_parameter_is_one_number():
-    # the interpreter prints `in :>> powerFactor = 1.4` as a sequence of one
+    # the interpreter prints `in :>> descentRate = 1.4` as a sequence of one
     assert main._value("[1.4]") == [1.4]
     assert main._scalar("[1.4]") == 1.4
     assert main._scalar("[3]") == 3

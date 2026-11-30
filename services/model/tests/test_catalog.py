@@ -224,7 +224,7 @@ def test_mission_simulations_are_tool_bound_defs_with_a_subject():
     graph = {
         "nodes": MISSION_GRAPH["nodes"]
         + [
-            node("B__Sim", "verification def", "Sim", "B", tool={"toolName": "missionSimulator", "uri": "analysis://missionSimulator"}),
+            node("B__Sim", "verification def", "Sim", "B", tool={"toolName": "dynamicsSimulator", "uri": "analysis://dynamicsSimulator"}),
             node("B__Sim__drone", "subject", "drone", "B__Sim", typeId="B__Drone"),
             node("B__Sim__hoverPower", "param", "hoverPower", "B__Sim", direction="in", value="drone.hoverPower"),
             node("B__Sim__note", "param", "note", "B__Sim", direction="in"),  # no value: not sent
@@ -238,7 +238,7 @@ def test_mission_simulations_are_tool_bound_defs_with_a_subject():
     # a verification case: what it verifies, and the results it checks them with
     assert sim["outputs"] == ["duration"] and sim["verifies"] == ["B::Energy"]
     assert cat["requirements"][0]["verifiedBy"] == ["B::Sim"]
-    assert sim["toolName"] == "missionSimulator" and sim["subject"] == "drone"
+    assert sim["toolName"] == "dynamicsSimulator" and sim["subject"] == "drone"
     assert sim["inputs"] == [{"name": "hoverPower", "value": "drone.hoverPower"}]
     assert cat["architectures"][0]["simulations"] == ["B::Sim"]
 
@@ -256,7 +256,7 @@ def test_simulation_evidence_is_found_with_its_metadata_values():
     graph = {
         "nodes": MISSION_GRAPH["nodes"]
         + [
-            node("B__Sim", "verification def", "Sim", "B", tool={"toolName": "missionSimulator"}),
+            node("B__Sim", "verification def", "Sim", "B", tool={"toolName": "dynamicsSimulator"}),
             node("B__Sim__drone", "subject", "drone", "B__Sim", typeId="B__Drone"),
             node("Ev", "package", "Ev", file="Ev.sysml"),
             {**node("Ev__d1_trip", "verification", "d1_trip", "Ev", file="Ev.sysml", typeId="B__Sim", metadata=["SimulationEvidence"]),

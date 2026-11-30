@@ -58,7 +58,7 @@ services:
     ports:
       - "8001:8001"
 
-  # Mission simulator, registered as kind=external (missionSimulator)
+  # Mission simulator service: external analyses dynamicsSimulator, componentCurves and controlSimulator
   mission-sim:
     build: ./services/mission-sim
     ports:

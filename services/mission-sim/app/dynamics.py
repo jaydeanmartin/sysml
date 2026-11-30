@@ -1,7 +1,6 @@
 """Dynamic mission simulation of a battery-powered multirotor.
 
-Where the mission simulator scales hover power by a fixed factor per behavior,
-this one flies each behavior through the physics of the propulsion chain, so
+Each behavior is flown through the physics of the propulsion chain, so
 the power of a behavior follows from its speeds, the drone's mass and drag,
 and where the propeller and motor operate on their performance curves.
 Still air (no wind) and a constant air density are assumed.
@@ -44,7 +43,7 @@ them, and a timeline.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -278,8 +277,13 @@ class _Acc:
         }
 
 
-def simulate(i: Inputs) -> dict[str, Any]:
+def simulate(i: Inputs, full_mass_pass: bool = True) -> dict[str, Any]:
     """Fly the mission in ``i`` and return energy, performance and feasibility results.
+
+    ``fullMassEnergyPercent`` is the energy the mission would take if the drone
+    kept its payload throughout: the mission is flown a second time with no
+    step releasing it (a conservative figure; the same as ``energyPercent`` when
+    nothing is released). ``full_mass_pass=False`` skips that second flight.
 
     The simulation is a fixed-step explicit integration. Problems that do not
     stop the run (throttle saturation, overcurrent, battery overload, dipping
@@ -466,9 +470,15 @@ def simulate(i: Inputs) -> dict[str, Any]:
     timeline = samples[::stride] + ([samples[-1]] if (len(samples) - 1) % stride else [])
     # hover rpm at takeoff mass, a reference line for the propeller plots
     hover = prop.speed_for(i.takeoffMass * G / n_rot, 0.0) * 60
+    # the same mission at full mass: no step releases the payload
+    full_mass = 100 * used / capacity
+    if full_mass_pass and any(_flag(s, "releasesPayload", False) for s in i.steps):
+        kept = replace(i, steps=[{**s, "releasesPayload": False} for s in i.steps])
+        full_mass = simulate(kept, full_mass_pass=False)["energyPercent"]
     return {
         "energyUsed": used / 3600,
         "energyPercent": 100 * used / capacity,
+        "fullMassEnergyPercent": full_mass,
         "missionTime": t,
         "endStateOfCharge": end_soc,
         "reserveMargin": end_soc - 100 * i.reserve,

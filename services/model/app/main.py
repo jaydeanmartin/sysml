@@ -1431,7 +1431,7 @@ def _value(v: str | None) -> Any:
 
 def _scalar(v: str | None) -> Any:
     """An evaluated value that is one quantity, as JSON. The interpreter prints a
-    behavior's ``in`` parameters as sequences of one (``in :>> powerFactor = 1.4``
+    behavior's ``in`` parameters as sequences of one (``in :>> speed = 12``
     evaluates to ``[1.4]``); a mission step or a behavior has one value each."""
     x = _value(v)
     return x[0] if isinstance(x, list) and len(x) == 1 and isinstance(x[0], (int, float, bool, str)) else x
@@ -1439,7 +1439,20 @@ def _scalar(v: str | None) -> Any:
 
 class AssessIn(BaseModel):
     system: str = Field(..., description="qualified name of the system instance")
-    simulation: str | None = Field(None, description="simulation def to fly it with (default: the first mission simulation of its architecture that verifies requirements)")
+    simulation: str | None = Field(None, description="simulation def to fly it with (default: the first mission simulation of its architecture whose analysis returns propeller and motor curves)")
+
+
+# what an assessment plots: an analysis that returns these can assess a system on its own
+CURVE_OUTPUTS = {"propellerCurves", "motorCurves"}
+
+
+def _returns_curves(tool: str) -> bool:
+    """The analysis declares the propeller and motor curves among its outputs."""
+    try:
+        r = httpx.get(f"{ANALYSIS_URL}/analyses/{tool}", timeout=10)
+        return r.status_code == 200 and CURVE_OUTPUTS <= {o.get("name") for o in r.json().get("outputs") or []}
+    except (httpx.HTTPError, ValueError):
+        return False
 
 
 # how long each behavior is flown when a system is assessed on its own: long enough
@@ -1452,7 +1465,7 @@ def assess_system(project_id: uuid.UUID, body: AssessIn) -> dict[str, Any]:
     """The propulsion of a system instance without a mission: each airborne
     behavior it performs is flown at its own steady speeds (as its behavior
     instance sets them) and full takeoff mass, through a mission simulation
-    (the dynamic simulation), which returns the propeller and motor curves with
+    whose analysis returns propeller and motor curves (the dynamic simulation), which returns the propeller and motor curves with
     each behavior's operating point on them. Nothing is stored; the analysis
     service logs the call under the returned run id."""
     cat, _ = _project_catalog(project_id)
@@ -1461,9 +1474,14 @@ def assess_system(project_id: uuid.UUID, body: AssessIn) -> dict[str, Any]:
     if not arch:
         raise HTTPException(422, f"{short_name(cfg['qualifiedName'])} has no system architecture")
     sims = {s["qualifiedName"]: s for s in cat["simulations"]}
-    sim_q = body.simulation or next((q for q in arch["simulations"] if sims[q]["verifies"]), None)
+    # only a simulation whose analysis returns the curves can show the operating points
+    sim_q = body.simulation or next((q for q in arch["simulations"] if _returns_curves(sims[q]["toolName"])), None)
     if not sim_q or sim_q not in arch["simulations"]:
-        raise HTTPException(422, f"no mission simulation applies to {arch['name']}" if not body.simulation else f"{short_name(body.simulation)} does not apply to {arch['name']}")
+        raise HTTPException(
+            422,
+            f"{short_name(body.simulation)} does not apply to {arch['name']}" if body.simulation
+            else f"no mission simulation of {arch['name']} returns propeller and motor curves",
+        )
     sim, qn = sims[sim_q], cfg["qualifiedName"]
     subject = re.compile(rf"(?<![\w:.]){re.escape(sim['subject'])}\b")
     inputs_x = {i["name"]: subject.sub(qn, i["value"]) for i in sim["inputs"]}

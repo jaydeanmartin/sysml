@@ -34,7 +34,7 @@ const stepsKey = (steps: StepRequest[]) =>
 /** Mission planner. A mission is an ordered list of abstract behaviors, each
  *  with its quantities (distance, altitude...) set. A system instance flies each
  *  step with the behavior instance it performs for that behavior (its speed,
- *  climb rate, power factor...), so a mission's totals, and whether its mission
+ *  climb rate...), so a mission's totals, and whether its mission
  *  requirements hold, depend on the system instance. */
 export function MissionsPanel({ projectId, catalog, loading, error, dirty, ensureSaved, onChange, onOpen }: CatalogPanelProps) {
   const [typeQn, setTypeQn] = useState<string | null>(null);

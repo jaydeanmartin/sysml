@@ -76,12 +76,12 @@ package DroneRequirements {
             in missionTime : Real;                          // s
             require constraint { missionTime <= limit }
         }
-        abstract requirement def MissionEnduranceEstimate {
-            doc /* Design-time estimate: the mission's hover-equivalent time, at full takeoff mass, shall fit in maxFraction of the drone's hover endurance. */
+        abstract requirement def FullMassEnergy {
+            doc /* Conservatively, with the parcel kept on board for the whole mission, the drone shall fly it on one charge, keeping a battery reserve. */
             subject drone : DeliveryDrone;
-            attribute maxFraction : Real;
-            in hoverTime : Real;                            // a mission total, s
-            require constraint { hoverTime <= maxFraction * drone.endurance * 60 }
+            attribute reserve : Real;                       // fraction of the battery kept back
+            in fullMassEnergyPercent : Real;                // % of the battery's energy the mission uses at full mass
+            require constraint { fullMassEnergyPercent <= 100 * (1 - reserve) }
         }
         abstract requirement def MissionPeakPower {
             doc /* Across the mission, including acceleration transients, the electrical power shall stay within the battery's maximum power, with a margin. */

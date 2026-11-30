@@ -550,16 +550,16 @@ package DroneLibrary {
     // ---------------------------------------------------------- behaviors
     // Abstract behaviors that architectures perform. The in parameters are the
     // performance of the drone that performs it; the attributes without a value
-    // are quantities each mission step sets; duration and hoverTime are derived,
-    // so a mission's energy is hoverPower * sum(hoverTime).
-    // A specialized behavior's own parameters redefine the inherited ones by
-    // position, so each restates powerFactor before adding its own.
+    // are quantities each mission step sets; duration is derived. The dynamic
+    // simulation flies each step from its kinematics (groundSpeed,
+    // verticalSpeed, airborne) through the propulsion chain.
+    // A specialized behavior's own parameters would redefine inherited ones by
+    // position, so a behavior that specializes one with parameters restates them
+    // before adding its own (DroneBehavior has none).
     abstract #Behavior action def DroneBehavior {
         doc /* A mission step of a delivery drone. */
-        in powerFactor : Real;                  // power draw, multiple of hover power
         attribute duration : Real;              // s
         attribute distance : Real default = 0;  // m flown
-        attribute hoverTime : Real = duration * powerFactor;   // s of hover with the same energy
         attribute releasesPayload : Boolean default = false;   // the drone is lighter after this step
         // kinematics, for the dynamic simulation
         attribute groundSpeed : Real default = 0;     // m/s horizontal
@@ -568,7 +568,6 @@ package DroneLibrary {
     }
     abstract #Behavior action def Takeoff :> DroneBehavior {
         doc /* Vertical climb to cruise altitude. */
-        in :>> powerFactor;
         in climbRate : Real;                    // m/s
         attribute altitude : Real;              // m
         attribute :>> duration = altitude / climbRate;
@@ -576,7 +575,6 @@ package DroneLibrary {
     }
     abstract #Behavior action def Cruise :> DroneBehavior {
         doc /* Level flight to the next waypoint. */
-        in :>> powerFactor;
         in speed : Real;                        // m/s
         attribute :>> distance;
         attribute :>> duration = distance / speed;
@@ -584,11 +582,9 @@ package DroneLibrary {
     }
     abstract #Behavior action def Hover :> DroneBehavior {
         doc /* Hold position, e.g. waiting for a landing zone to clear. */
-        in :>> powerFactor;
     }
     abstract #Behavior action def WinchLower :> DroneBehavior {
         doc /* Lower the parcel on the tether while hovering, release it and reel the tether in. */
-        in :>> powerFactor;
         in winchSpeed : Real;                   // m/s
         attribute depth : Real;                 // m
         attribute :>> duration = 2 * depth / winchSpeed + 10;   // 10 s to release
@@ -596,7 +592,6 @@ package DroneLibrary {
     }
     abstract #Behavior action def Land :> DroneBehavior {
         doc /* Vertical descent and touchdown. */
-        in :>> powerFactor;
         in descentRate : Real;                  // m/s
         attribute altitude : Real;              // m
         attribute :>> duration = altitude / descentRate;
@@ -604,14 +599,12 @@ package DroneLibrary {
     }
     abstract #Behavior action def Turn :> DroneBehavior {
         doc /* Turn on the spot to a new heading. */
-        in :>> powerFactor;
         in yawRate : Real;                      // deg/s
         attribute angle : Real;                 // deg
         attribute :>> duration = angle / yawRate;
     }
     abstract #Behavior action def GroundRelease :> DroneBehavior {
         doc /* Release the parcel on the ground with the motors idle. */
-        in :>> powerFactor;
         attribute :>> releasesPayload = true;
         attribute :>> airborne = false;
     }
@@ -648,28 +641,26 @@ package DroneLibrary {
     // ---------------------------------------------------------- behavior catalog
     // Performance profiles: every parameter set, so a system instance can perform them.
     package Behaviors {
-        action takeoffStandard : Takeoff { in :>> powerFactor = 1.4; in :>> climbRate = 3; }
+        action takeoffStandard : Takeoff { in :>> climbRate = 3; }
         action takeoffGentle : Takeoff {
             doc /* Slow climb for heavy lifters */
-            in :>> powerFactor = 1.3;
             in :>> climbRate = 2;
         }
-        action cruise10 : Cruise { in :>> powerFactor = 1.05; in :>> speed = 10; }
-        action cruise12 : Cruise { in :>> powerFactor = 1.1; in :>> speed = 12; }
-        action cruise15 : Cruise { in :>> powerFactor = 1.2; in :>> speed = 15; }
+        action cruise10 : Cruise { in :>> speed = 10; }
+        action cruise12 : Cruise { in :>> speed = 12; }
+        action cruise15 : Cruise { in :>> speed = 15; }
         action cruiseSport : Cruise {
-            doc /* Speed profile still being flight-tested: no power factor yet */
+            doc /* Fast cruise, still being flight-tested */
             in :>> speed = 18;
         }
-        action holdPosition : Hover { in :>> powerFactor = 1.0; }
-        action winch1 : WinchLower { in :>> powerFactor = 1.05; in :>> winchSpeed = 1; }
-        action landStandard : Land { in :>> powerFactor = 0.8; in :>> descentRate = 2; }
-        action landGentle : Land { in :>> powerFactor = 0.85; in :>> descentRate = 1.5; }
-        action releaseIdle : GroundRelease { in :>> powerFactor = 0.05; }
-        action turnStandard : Turn { in :>> powerFactor = 1.0; in :>> yawRate = 45; }
+        action holdPosition : Hover;
+        action winch1 : WinchLower { in :>> winchSpeed = 1; }
+        action landStandard : Land { in :>> descentRate = 2; }
+        action landGentle : Land { in :>> descentRate = 1.5; }
+        action releaseIdle : GroundRelease;
+        action turnStandard : Turn { in :>> yawRate = 45; }
         action turnGentle : Turn {
             doc /* Slow turns for heavy lifters */
-            in :>> powerFactor = 1.0;
             in :>> yawRate = 30;
         }
     }

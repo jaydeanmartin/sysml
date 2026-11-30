@@ -18,7 +18,6 @@ package DroneMissions {
         // totals: each is the sum of the same attribute over the steps, as a drone flies them
         attribute duration : Real;
         attribute distance : Real;
-        attribute hoverTime : Real;
         // the requirements every delivery mission puts on the drone that flies it;
         // a mission adds its own by redefining the objective
         objective deliveryGoals {
@@ -31,9 +30,9 @@ package DroneMissions {
                 doc /* A delivery mission shall take at most 30 minutes. */
                 attribute :>> limit = 1800;
             }
-            requirement <'MIS-3'> enduranceEstimate : MissionEnduranceEstimate {
-                doc /* The mission's hover-equivalent time at full mass shall fit in the hover endurance. */
-                attribute :>> maxFraction = 1.0;
+            requirement <'MIS-3'> fullMassEnergy : FullMassEnergy {
+                doc /* Even with the parcel kept on board throughout, the drone shall keep a 20 % battery reserve. */
+                attribute :>> reserve = 0.2;
             }
             requirement <'MIS-4'> peakPower : MissionPeakPower {
                 doc /* The battery shall supply the peak power of the mission. */
@@ -46,40 +45,19 @@ package DroneMissions {
         }
     }
 
-    // ---------------------------------------------------------- mission simulation
-    // An external analysis (the mission simulator service, registered as
-    // missionSimulator) flies a mission step by step: battery energy drawn,
-    // percent of the pack, mission time, state of charge. Its power is hover
-    // power times each behavior's powerFactor, so it needs no propeller or
-    // motor data: a quick estimate for early design. It verifies nothing; the
-    // dynamic simulation below verifies the energy and time requirements.
-    // The Missions tab runs it on request: each in parameter is evaluated with
-    // the system instance as subject, and the flown steps are added as the
-    // input "steps".
-    verification def MissionSimulation {
-        doc /* Quick estimate (verifies nothing): power is hover power times each behavior's power factor, following the mass (lighter after the parcel is released), with battery losses at high power. */
-        metadata ToolExecution { toolName = "missionSimulator"; uri = "analysis://missionSimulator"; }
-        subject drone : DeliveryDrone;
-        in hoverPower : Real = drone.hoverPower;                            // W at takeoff mass
-        in takeoffMass : Real = drone.takeoffMass / (1 [SI::kg]);
-        in payloadMass : Real = drone.payloadCapacity / (1 [SI::kg]);       // dropped when a step releases it
-        in batteryEnergy : Real = drone.battery.energy;                     // Wh
-        in batteryMaxPower : Real = drone.battery.maxPower;                 // W
-        in reserve : Real = 0.2;                                            // fraction kept back
-        out energyPercent : Real;                                           // % of the battery's energy used
-        out missionTime : Real;                                             // s
-        out endStateOfCharge : Real;                                        // %
-    }
-
     // ---------------------------------------------------------- dynamic simulation
-    // A second external analysis (dynamicsSimulator) flies the mission through
-    // the propulsion chain: the vehicle's acceleration transients and drag, the
+    // An external analysis (dynamicsSimulator, in the mission simulator
+    // service) flies the mission through the propulsion chain: the vehicle's acceleration transients and drag, the
     // propeller's thrust and power curves against the advance ratio, the
     // motor's torque, speed and efficiency, and the battery's voltage sag.
     // It reports the energy and power of every behavior, and verifies the
-    // mission's energy, time, peak power and throttle requirements. Still air,
+    // mission's energy (as flown, and at full mass: flown again with the
+    // parcel kept on board), time, peak power and throttle requirements. Still air,
     // constant air density. Its objective names the requirements it verifies,
     // and its out parameters the results they are checked with (by name).
+    // The Missions tab runs it for every system instance a mission is flown
+    // with: each in parameter is evaluated with the system instance as subject,
+    // and the flown steps are added as the input "steps".
     verification def DynamicSimulation {
         doc /* Propulsion dynamics: propeller CT, CP against advance ratio, brushless motor model, drag, acceleration transients and battery sag. */
         metadata ToolExecution { toolName = "dynamicsSimulator"; uri = "analysis://dynamicsSimulator"; }
@@ -105,12 +83,14 @@ package DroneMissions {
         in airDensity : Real = 1.225;                                       // kg/m³, constant
         in reserve : Real = 0.2;
         out energyPercent : Real;                                           // % of the battery's energy used
+        out fullMassEnergyPercent : Real;                                   // % used with the payload kept throughout
         out missionTime : Real;                                             // s
         out peakPower : Real;                                               // W
         out maxThrottle : Real;
         objective {
             verify requirement energy : MissionEnergy;
             verify requirement time : MissionTime;
+            verify requirement fullMass : FullMassEnergy;
             verify requirement peak : MissionPeakPower;
             verify requirement headroom : ThrottleHeadroom;
         }
@@ -120,7 +100,7 @@ package DroneMissions {
     // Created and edited from the Missions tab. Each mission is a use case of
     // its mission type; each step is an abstract behavior with its quantities
     // set; a drone flies it with the behavior it performs for that type (its
-    // speed, climb rate, power factor...).
+    // speed, climb rate...).
     package Missions {
         use case shortHop : DeliveryMission {
             doc /* 2 km each way, land and drop off */

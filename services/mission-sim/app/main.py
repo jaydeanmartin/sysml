@@ -1,28 +1,24 @@
-"""Mission simulator: an *external* analysis service.
+"""Mission simulator service: *external* analyses for the drone models.
 
-It is registered in the analysis registry as ``missionSimulator`` (kind
-external), so it is called like any REST analysis: SysML binds to it with
-``ToolExecution { toolName = "missionSimulator"; }`` metadata, and the model
-service invokes it through the analysis service, which logs every call.
+Each is registered in the analysis registry (kind external), so it is called
+like any REST analysis: SysML binds to it with ``ToolExecution { toolName =
+"..."; }`` metadata, and the model service invokes it through the analysis
+service, which logs every call.
 
-Request:  {"toolName", "uri", "inputs": {"steps": [...], "hoverPower": {"value": 671, "unit": "W"}, ...}, "runId"}
+Request:  {"toolName", "uri", "inputs": {"steps": [...], "takeoffMass": {"value": 6.2, "unit": "kg"}, ...}, "runId"}
 Response: {"outputs": {"energyUsed": {"value": 92.4, "unit": "Wh"}, ...}}
 
-See ``simulator`` for the model.
-
-A second analysis, ``dynamicsSimulator`` (``POST /dynamics``), flies the mission
-through the propulsion chain: propeller performance curves against advance
-ratio, a brushless motor model, drag, acceleration transients and battery sag.
-It reports the energy and power of every behavior. See ``dynamics``.
-
-A fourth, ``controlSimulator`` (``POST /control``), simulates the closed-loop
-control of the drone: a command mixer, cascaded PID loops down to each motor's
-ESC, reaction torques and inertia. It tunes the gains from open-loop tests or
-verifies the model's gains on a manoeuvre per behavior. See ``control``.
-
-A third, ``componentCurves`` (``POST /curves``), returns the performance curves
-of one propeller or motor from its attribute values, as the dynamic simulation
-uses them, so the Library can chart a component without flying a mission.
+* ``dynamicsSimulator`` (``POST /dynamics``) flies a mission through the
+  propulsion chain: propeller performance curves against advance ratio, a
+  brushless motor model, drag, acceleration transients and battery sag. It
+  reports the energy and power of every behavior. See ``dynamics``.
+* ``componentCurves`` (``POST /curves``) returns the performance curves of one
+  propeller or motor from its attribute values, as the dynamic simulation uses
+  them, so the Library can chart a component without flying a mission.
+* ``controlSimulator`` (``POST /control``) simulates the closed-loop control of
+  the drone: a command mixer, cascaded PID loops down to each motor's ESC,
+  reaction torques and inertia. It tunes the gains from open-loop tests or
+  verifies the model's gains on the control tests. See ``control``.
 """
 
 from __future__ import annotations
@@ -35,19 +31,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from . import control, dynamics
-from .simulator import Inputs, SimulationError, simulate
 
-app = FastAPI(title="Mission simulator (external analysis)", version="0.1.0")
+app = FastAPI(title="Mission simulator service (external analyses)", version="0.1.0")
 
-UNITS = {
-    "energyUsed": "Wh", "energyPercent": "%", "energyDelivered": "Wh", "missionTime": "s",
-    "endStateOfCharge": "%", "reserveMargin": "%", "peakPower": "W", "averagePower": "W",
-}
 DYNAMICS_UNITS = {
-    "energyUsed": "Wh", "energyPercent": "%", "missionTime": "s", "endStateOfCharge": "%", "reserveMargin": "%",
+    "energyUsed": "Wh", "energyPercent": "%", "fullMassEnergyPercent": "%", "missionTime": "s", "endStateOfCharge": "%", "reserveMargin": "%",
     "peakPower": "W", "averagePower": "W", "distanceFlown": "m",
 }
-SCALARS = ("hoverPower", "takeoffMass", "payloadMass", "batteryEnergy", "batteryMaxPower", "reserve", "internalLoss", "timeStep")
 
 
 class Req(BaseModel):
@@ -64,22 +54,6 @@ def _v(x: Any) -> Any:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@app.post("/simulate")
-def run(req: Req) -> dict[str, Any]:
-    raw = {k: _v(v) for k, v in req.inputs.items()}
-    steps = raw.get("steps")
-    if not isinstance(steps, list):
-        raise HTTPException(422, "inputs.steps must be a list of flown steps")
-    try:
-        args = {k: float(raw[k]) for k in SCALARS if raw.get(k) is not None}
-        res = simulate(Inputs(steps=[{k: _v(v) for k, v in s.items()} for s in steps], **args))
-    except TypeError as exc:
-        raise HTTPException(422, f"missing input: {exc}") from exc
-    except (SimulationError, ValueError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    return {"outputs": {k: ({"value": v, "unit": UNITS[k]} if k in UNITS else v) for k, v in res.items()}}
 
 
 @app.post("/dynamics")

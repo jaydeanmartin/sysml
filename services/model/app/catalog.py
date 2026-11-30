@@ -22,7 +22,7 @@ Nothing here is stored outside the models. The conventions are plain SysML v2:
 * a **behavior instance** is an action usage declared in a package and typed by
   a behavior; it is *complete* when every parameter has a value::
 
-      action cruise12 : Cruise { in :>> speed = 12; in :>> powerFactor = 1.1; }
+      action cruise12 : Cruise { in :>> speed = 12; }
 
 * an architecture's ``perform action`` usages typed by a behavior are its
   *behavior slots*; a system instance fills each with a complete behavior
